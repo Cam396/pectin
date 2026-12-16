@@ -187,6 +187,7 @@ static const struct fmt_desc k_formats[] = {
    { 103, F_INT, 8, 0, 0, 2, 32, 0 },  { 104, F_INT, 8, 0, 0, 2, 32, 1 },
    { 113, F_INT, 8, 0, 1, 4, 16, 0 },  { 114, F_INT, 8, 0, 1, 4, 16, 1 },
    { 123, F_INT, 16, 0, 1, 4, 32, 0 }, { 124, F_INT, 16, 0, 1, 4, 32, 1 },
+   { 94, F_RGB10A2, 4, 0, 1 },
 };
 
 static bool
@@ -882,7 +883,8 @@ fetch_at(nir_builder *b, const struct lower_ctx *lc, const struct fmt_desc *f, u
    case F_RGB10A2: {
       nir_def *c[4];
       for (unsigned i = 0; i < 3; i++)
-         c[i] = nir_fmul_imm(b, nir_u2f32(b, nir_ubitfield_extract_imm(b, w, i * 10, 10)), 1.0 / 1023.0);
+         c[f->mtl == 94 ? 2 - i : i] =
+            nir_fmul_imm(b, nir_u2f32(b, nir_ubitfield_extract_imm(b, w, i * 10, 10)), 1.0 / 1023.0);
       c[3] = nir_fmul_imm(b, nir_u2f32(b, nir_ubitfield_extract_imm(b, w, 30, 2)), 1.0 / 3.0);
       r = nir_vec(b, c, 4);
       break;
@@ -1411,6 +1413,8 @@ store_texel_at(nir_builder *b, const struct fmt_desc *f, nir_def *idx, nir_def *
                      .write_mask = 1);
       break;
    case F_RGB10A2: {
+      if (f->mtl == 94)
+         val = nir_vec4(b, c[2], c[1], c[0], c[3]);
       nir_def *s = nir_fsat(b, val);
       nir_def *q[4];
       for (unsigned i = 0; i < 4; i++)
@@ -1572,7 +1576,7 @@ tmu_format(const struct fmt_desc *f, enum mf_format *mf, uint8_t sw[4], bool *is
    case F_RGBA16F:  *mf = MF_FORMAT_RGBA16F; break;
    case F_RG16F:    *mf = MF_FORMAT_RG16F; s = rg; break;
    case F_R16F:     *mf = MF_FORMAT_R16F; s = r; break;
-   case F_RGB10A2:  *mf = MF_FORMAT_RGB10A2_UNORM; break;
+   case F_RGB10A2:  *mf = f->mtl == 94 ? MF_FORMAT_BGR10A2_UNORM : MF_FORMAT_RGB10A2_UNORM; break;
    case F_RGBA32F:  *mf = MF_FORMAT_RGBA32F; *is32 = true; break;
    case F_RG32F:    *mf = MF_FORMAT_RG32F; *is32 = true; s = rg; break;
    case F_R32F:     *mf = MF_FORMAT_R32F; *is32 = true; s = r; break;
@@ -4841,6 +4845,7 @@ rp_rt_format(uint32_t mtl, bool *ok)
    case 10:  return MF_FORMAT_R8_UNORM;
    case 30:  return MF_FORMAT_RG8_UNORM;
    case 90:  return MF_FORMAT_RGB10A2_UNORM;
+   case 94:  return MF_FORMAT_BGR10A2_UNORM;
    case 53:  return MF_FORMAT_R32_UINT;
    case 13:  return MF_FORMAT_R8_UINT;
    default:  *ok = false; return MF_FORMAT_RGBA8_UNORM;

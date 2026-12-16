@@ -97,6 +97,14 @@ uif_ub_pad(uint32_t height_px, uint32_t uif_block_h)
    return 0;
 }
 
+/* V3D keeps RGBA in the tile buffer. Both texture sampling and tile
+ * transfers exchange red and blue at the memory boundary. */
+static bool
+swap_rb(enum mf_format f)
+{
+   return f == MF_FORMAT_BGRA8_UNORM || f == MF_FORMAT_BGRA8_SRGB || f == MF_FORMAT_BGR10A2_UNORM;
+}
+
 static uint32_t
 format_cpp(enum mf_format fmt)
 {
@@ -127,6 +135,7 @@ rt_internal(enum mf_format f, uint32_t *type, uint32_t *bpp, uint32_t *bytes)
 {
    switch (f) {
    case MF_FORMAT_RGBA16F:
+   case MF_FORMAT_BGR10A2_UNORM:
    case MF_FORMAT_RGB10A2_UNORM:
    case MF_FORMAT_RGBA8_SRGB:
    case MF_FORMAT_BGRA8_SRGB:
@@ -1018,6 +1027,7 @@ emit_texture_state(struct draw_ctx *dc, uint32_t unit)
       case MF_FORMAT_R32F:     tex.texture_type = TEXTURE_DATA_FORMAT_R32F; break;
       case MF_FORMAT_R8_UNORM: tex.texture_type = TEXTURE_DATA_FORMAT_R8; break;
       case MF_FORMAT_RG8_UNORM: tex.texture_type = TEXTURE_DATA_FORMAT_RG8; break;
+      case MF_FORMAT_BGR10A2_UNORM:
       case MF_FORMAT_RGB10A2_UNORM: tex.texture_type = TEXTURE_DATA_FORMAT_RGB10_A2; break;
       case MF_FORMAT_R32_UINT: tex.texture_type = TEXTURE_DATA_FORMAT_R32UI; break;
       case MF_FORMAT_R8_UINT:  tex.texture_type = TEXTURE_DATA_FORMAT_R8UI; break;
@@ -1033,7 +1043,7 @@ emit_texture_state(struct draw_ctx *dc, uint32_t unit)
       tex.transfer_func = (s->format == MF_FORMAT_RGBA8_SRGB || s->format == MF_FORMAT_BGRA8_SRGB)
                              ? TRANSFER_FUNC_SRGB : TRANSFER_FUNC_NONE;
       tex.reverse = false;
-      tex.r_b_swap = s->format == MF_FORMAT_BGRA8_UNORM || s->format == MF_FORMAT_BGRA8_SRGB;
+      tex.r_b_swap = swap_rb(s->format);
       tex.chroma_offset_x = 1;
       tex.chroma_offset_y = 1;
       tex.texture_base_pointer_cb = base >> 6;
@@ -1693,6 +1703,7 @@ rt_img_format(enum mf_format f)
    case MF_FORMAT_R32F:          return V3D_OUTPUT_IMAGE_FORMAT_R32F;
    case MF_FORMAT_R8_UNORM:      return V3D_OUTPUT_IMAGE_FORMAT_R8;
    case MF_FORMAT_RG8_UNORM:     return V3D_OUTPUT_IMAGE_FORMAT_RG8;
+   case MF_FORMAT_BGR10A2_UNORM:
    case MF_FORMAT_RGB10A2_UNORM: return V3D_OUTPUT_IMAGE_FORMAT_RGB10_A2;
    case MF_FORMAT_RGBA8_SRGB:
    case MF_FORMAT_BGRA8_SRGB:    return V3D_OUTPUT_IMAGE_FORMAT_SRGB8_ALPHA8;
@@ -1724,12 +1735,6 @@ zs_buffer_id(enum mf_format f)
    return f == MF_FORMAT_D24S8 ? ZSTENCIL : Z;
 }
 
-static bool
-rt_swap_rb(enum mf_format f)
-{
-   return f == MF_FORMAT_BGRA8_UNORM || f == MF_FORMAT_BGRA8_SRGB;
-}
-
 /* Generic tile list of a general pass: per target load / store; of layer 'layer' of a layered
  * pass (2r2: each target's memory layer_stride bytes per layer further on) */
 static void
@@ -1754,7 +1759,7 @@ emit_general_tile_list(struct mf_job *job, uint32_t layer)
          load.address = mf_addr(s->bo, s->offset + layer * rt->layer_stride);
          load.memory_format = mem_format(s->tiling);
          load.input_image_format = rt_img_format(s->format);
-         load.r_b_swap = rt_swap_rb(s->format);
+         load.r_b_swap = swap_rb(s->format);
          load.height_in_ub_or_stride = s->tiling == MF_TILING_RASTER ? s->stride : s->padded_height_ub;
          /* 4x: all four samples of each pixel (a 2x2 block of the 2x surface) */
          load.decimate_mode = job->msaa ? V3D_DECIMATE_MODE_ALL_SAMPLES : V3D_DECIMATE_MODE_SAMPLE_0;
@@ -1811,7 +1816,7 @@ emit_general_tile_list(struct mf_job *job, uint32_t layer)
             store.address = mf_addr(s->bo, s->offset + (k ? 0 : layer * rt->layer_stride));
             store.clear_buffer_being_stored = false;
             store.output_image_format = rt_img_format(s->format);
-            store.r_b_swap = rt_swap_rb(s->format);
+            store.r_b_swap = swap_rb(s->format);
             store.memory_format = mem_format(s->tiling);
             store.height_in_ub_or_stride = s->tiling == MF_TILING_RASTER ? s->stride : s->padded_height_ub;
             store.decimate_mode = k ? V3D_DECIMATE_MODE_4X
@@ -1851,7 +1856,7 @@ emit_generic_tile_list(struct mf_job *job, bool covered)
    }
    struct mf_cl *cl = &job->indirect;
    const struct mf_surface *s = &job->color;
-   const bool swap = job->has_color && s->format == MF_FORMAT_BGRA8_UNORM;
+   const bool swap = job->has_color && swap_rb(s->format);
    const uint32_t stride_or_ub = job->has_color
       ? (s->tiling == MF_TILING_RASTER ? s->stride : s->padded_height_ub) : 0;
 
@@ -1943,7 +1948,7 @@ emit_generic_tile_list(struct mf_job *job, bool covered)
             store.address = mf_addr(s1->bo, s1->offset);
             store.clear_buffer_being_stored = false;
             store.output_image_format = rt_img_format(s1->format);
-            store.r_b_swap = rt_swap_rb(s1->format);
+            store.r_b_swap = swap_rb(s1->format);
             store.memory_format = mem_format(s1->tiling);
             store.height_in_ub_or_stride = s1->tiling == MF_TILING_RASTER ? s1->stride : s1->padded_height_ub;
             store.decimate_mode = V3D_DECIMATE_MODE_SAMPLE_0;
@@ -2536,6 +2541,7 @@ mf_compute_run(struct mf_device *dev, const struct mf_compute_dispatch *disp)
          case MF_FORMAT_R32F:     tex.texture_type = TEXTURE_DATA_FORMAT_R32F; break;
          case MF_FORMAT_R8_UNORM: tex.texture_type = TEXTURE_DATA_FORMAT_R8; break;
          case MF_FORMAT_RG8_UNORM: tex.texture_type = TEXTURE_DATA_FORMAT_RG8; break;
+         case MF_FORMAT_BGR10A2_UNORM:
          case MF_FORMAT_RGB10A2_UNORM: tex.texture_type = TEXTURE_DATA_FORMAT_RGB10_A2; break;
          case MF_FORMAT_R32_UINT: tex.texture_type = TEXTURE_DATA_FORMAT_R32UI; break;
          case MF_FORMAT_R8_UINT:  tex.texture_type = TEXTURE_DATA_FORMAT_R8UI; break;
@@ -2551,7 +2557,7 @@ mf_compute_run(struct mf_device *dev, const struct mf_compute_dispatch *disp)
          tex.transfer_func = (s->format == MF_FORMAT_RGBA8_SRGB || s->format == MF_FORMAT_BGRA8_SRGB)
                                 ? TRANSFER_FUNC_SRGB : TRANSFER_FUNC_NONE;
          tex.reverse = false;
-         tex.r_b_swap = s->format == MF_FORMAT_BGRA8_UNORM || s->format == MF_FORMAT_BGRA8_SRGB;
+         tex.r_b_swap = swap_rb(s->format);
          tex.chroma_offset_x = 1;
          tex.chroma_offset_y = 1;
          tex.texture_base_pointer_cb = base >> 6;

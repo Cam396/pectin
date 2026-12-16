@@ -1590,6 +1590,7 @@ PECTIN_RESOLVE_FALLBACK
 - (BOOL)supportsFamily:(NSInteger)family;
 - (BOOL)supportsFeatureSet:(NSUInteger)fs;
 - (BOOL)supportsTextureSampleCount:(NSUInteger)count;
+- (BOOL)supportsVertexAmplificationCount:(NSUInteger)count;
 - (id)newCommandQueue;
 - (id)newCommandQueueWithMaxCommandBufferCount:(NSUInteger)maxCount;
 - (id)newBufferWithLength:(NSUInteger)length options:(NSUInteger)options;
@@ -11263,6 +11264,8 @@ PECTIN_RESOLVE_FALLBACK
 /* 2q: V3D's tile buffer holds 1 or 4 samples per pixel (TILE_RENDERING_MODE_CFG multisample_mode_4x);
  * 4x textures, render passes, resolves, sample masks, per-sample shading and texture2d_ms reads */
 - (BOOL)supportsTextureSampleCount:(NSUInteger)count { return count == 1 || count == 4; }
+/* The encoder and pipeline accept one view. V3D has no multiview support. */
+- (BOOL)supportsVertexAmplificationCount:(NSUInteger)count { return count == 1; }
 /* V3D's 4x sample positions (fixed: no programmable positions; Mesa v3d_get_sample_position for
  * V3D 4.2+: x = 0.5 + {-1, 3, -3, 1}[i] / 8, y = 1/8 + i / 4), in the same order as this Mac's GPU
  * reports and renders its own (ms_capture): (0.375, 0.125), (0.875, 0.375), (0.125, 0.625),

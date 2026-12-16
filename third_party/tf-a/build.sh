@@ -13,7 +13,11 @@ key=$(cat "$archive" "$patch" | shasum -a256 | cut -d' ' -f1)
 if [[ ! -f "$work/.revision" || "$(cat "$work/.revision")" != "$key" ]]; then
     tmp=$(mktemp -d "$project/build/.tfa.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
-    tar -xf "$archive" -C "$tmp"
+    if [[ "${PECTIN_SETUP:-}" == 1 ]]; then
+        tar -xf "$archive" --strip-components 1 -C "$tmp"
+    else
+        tar -xf "$archive" -C "$tmp"
+    fi
     (cd "$tmp" && patch -s -p1 --fuzz=0 < "$patch")
     echo "$key" > "$tmp/.revision"
     rm -rf "$work"

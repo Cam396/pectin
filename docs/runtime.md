@@ -4,6 +4,8 @@ Use an Apple silicon Mac to build the startup files and signed Metal plug-in for
 
 See [runtime distribution](#runtime-distribution) for the macOS license restrictions and third-party notices.
 
+For a new drive, use the [guided installer](../tools/prepare/README.md). It selects the board at startup.
+
 ## Local prerequisites
 
 - Xcode with the macOS SDK and command-line tools, Python 3, Git, Meson, Ninja and the device tree compiler (`dtc`).
@@ -15,41 +17,42 @@ Run commands from the repository root. Place the inputs under `inputs/` or set `
 | Input path | Required contents |
 | --- | --- |
 | `apple/` | Unpacked `vma2_raw.img`, `DeviceTree.vma2macosap.bin` and the four 26B131 trust caches named by [the kernel builder](../kernel/build.py) in `CACHES`, each with the suffix `.trustcache` |
-| `firmware/` | The [four device trees](#device-trees), `bcm4345c0_fw.hpp` and the `brcmfmac43455-sdio` files ending in `.bin`, `.clm_blob` and `.txt` |
+| `firmware/` | The [device trees](#device-trees), `bcm4345c0_fw.hpp` and the `brcmfmac43455-sdio` files ending in `.bin`, `.clm_blob` and `.txt` |
 | [`mesa-26.3.2.tar.xz`](https://archive.mesa3d.org/mesa-26.3.2.tar.xz) | Original Mesa archive, checked by [the Mesa build](../third_party/mesa/build.sh) |
 | `pydeps/` | Python modules for Mako, MarkupSafe, packaging and PyYAML |
 | `webkit/` | Unmodified [CMBaseObjectSPI.h](https://raw.githubusercontent.com/WebKit/WebKit/956f84cfdc69442db08021f699979c0f62757b34/Source/ThirdParty/libwebrtc/Source/webrtc/webkit_sdk/WebKit/CMBaseObjectSPI.h) and [VTVideoDecoderSPI.h](https://raw.githubusercontent.com/WebKit/WebKit/956f84cfdc69442db08021f699979c0f62757b34/Source/ThirdParty/libwebrtc/Source/webrtc/webkit_sdk/WebKit/VTVideoDecoderSPI.h) for HEVC. The build checks both [SHA-256 digests](../media/hevc/spi/HEADERS.sha). |
 | `tf-a-2.16.0.tar.gz` | Gzipped Git archive of TF-A commit `87cc230066271910096e025cf07376dba6c361d8` with the commit ID preserved and files at the archive root |
 | `reference.json` | Matching installation profile with kernel arguments, configuration, signature records and version 1 persistent storage metadata |
-| `cmdline.txt` or `cm5-nvme/cmdline.txt` | Root partition selection for the target installation, as shown below |
+| `cmdline.txt`, `pi500/cmdline.txt` or `cm5-nvme/cmdline.txt` | Root partition selection for the target installation, as shown below |
 | `tests/fisheye_coreimage.ci.metal` | Local shader fixture for the Metal host tests |
 
 Board discovery requires `pectin_pi5=1` in the `arguments` field of `reference.json`. The installation profile also controls dual HDMI (`pectin_dual_hdmi`), HDMI audio (`pectin_hdmi_audio`) and the [camera](../drivers/camera/cam_rp1_csi.hpp) (`pectin_cam`).
 
 ### Device trees
 
-Both profiles require these files in `firmware/`.
+All manual builds require these files in `firmware/`.
 
 - `bcm2712-rpi-5-b.dtb`
 - `bcm2712d0-rpi-5-b.dtb`
 - `bcm2712-rpi-cm5-cm5io.dtb`
 - `bcm2712-rpi-cm5l-cm5io.dtb`
 
-The builder copies additional `bcm2712*.dtb` files from that directory. The [manifest generator](../tests/runtime.py) covers only the four listed here. See [tested configurations](status.md#tested-configurations) for the device trees used in hardware tests.
+The builder copies additional `bcm2712*.dtb` files from that directory. The [manifest generator](../tests/runtime.py) also requires `bcm2712-rpi-500.dtb` for the 500 series and the universal installer. See [tested configurations](status.md#tested-configurations) for the device trees used in hardware tests.
 
 ## Choose a board and graphics profile
 
 | Board setting | Firmware configuration | Root selection relative to the input directory |
 | --- | --- | --- |
 | `BOARD=pi5-usb` (default) | [Pi 5 with USB storage](../config/pi5-usb.txt) | `cmdline.txt` |
+| `BOARD=pi500` | [Raspberry Pi 500 / 500+](../config/pi500.txt) | `pi500/cmdline.txt` |
 | `BOARD=cm5-nvme` | [CM5 IO Board with PCIe NVMe](../config/cm5-nvme.txt) | `cm5-nvme/cmdline.txt` |
 
 Use the partition UUID for the target macOS installation. Disk numbers can change when more drives are connected. The CM5 profile enables PCIe and requires an NVMe controller that accepts 4 KiB memory pages.
 
-| Graphics setting | Pi 5 output | CM5 output |
-| --- | --- | --- |
-| `PROFILE=pectin` (default) | `build/output/` | `build/cm5-nvme/output/` |
-| `PROFILE=compat` | `build/compat/` | `build/cm5-nvme/compat/` |
+| Graphics setting | Pi 5 output | CM5 output | 500 series output |
+| --- | --- | --- | --- |
+| `PROFILE=pectin` (default) | `build/output/` | `build/cm5-nvme/output/` | `build/pi500/output/` |
+| `PROFILE=compat` | `build/compat/` | `build/cm5-nvme/compat/` | `build/pi500/compat/` |
 
 The default profile builds `PectinMetal.bundle`. Use `compat` for installations that use the earlier plug-in identity. The [hardware results](status.md) use that compatibility profile. Build one configuration at a time because they share compiler intermediates.
 

@@ -17,6 +17,8 @@
 #include "command.hpp"
 #include "card_layout.hpp"
 #include "boot_device.hpp"
+#include "nvstore_ean.hpp"
+#include "platform.hpp"
 #include "storage_props.hpp"
 #include "vma2_kpi.hpp"
 #include "block_io.hpp"
@@ -526,7 +528,7 @@ bool transfer_adma2_once(uint64_t lba, uint32_t count, bool is_read) noexcept {
     if (is_read) {
         cpu_cache_clean_inv(g_ctl.bounce, total_bytes);
     } else {
-        wait_inhibit(0x02u, 1000u);
+        return wait_inhibit(0x02u, 1000u);
     }
     return true;
 }
@@ -619,8 +621,7 @@ bool transfer_pio_once(uint64_t lba, uint32_t count, bool is_read, uint8_t *buf)
     }
     if (!xfer_ok) return false;
 
-    if (!is_read) wait_inhibit(0x02u, 1000u);
-    return true;
+    return is_read || wait_inhibit(0x02u, 1000u);
 }
 
 bool transfer(uint64_t lba, uint32_t count, bool is_read, uint8_t *buf) noexcept {
@@ -994,7 +995,7 @@ bool init_card_pass(bool allow_uhs_1v8) noexcept {
     if (!selected.mhz) return false;
     g_ctl.active_mhz = selected.mhz;
 
-    /* Default to read-only protection unless explicit pectin_sdhci_rw=1 is passed. */
+    /* Data cards stay read-only by default. Startup selection runs after the GPT read. */
     g_ctl.read_only = true;
     int rw_arg = 0;
     if (kpi_PE_parse_boot_argn("pectin_sdhci_rw", &rw_arg, sizeof(rw_arg)) && rw_arg == 1) {
@@ -1756,6 +1757,11 @@ bool register_service() noexcept {
         return true;
     }
     g_ctl.is_root_card = true;
+    // During restore the RAM disk is root. Firmware still identifies the
+    // installation card. Never infer write permission from APFS alone.
+    int rw = 0;
+    if (bootdev::booted_from_sd() && !kpi_PE_parse_boot_argn("pectin_sdhci_rw", &rw, sizeof rw))
+        g_ctl.read_only = false;
     klog("[pectin:sd] card holds the startup partition -> publishing now (root candidate)\n");
     return publish_block_device();
 }
@@ -1837,6 +1843,7 @@ static bool publish_block_device() noexcept {
 
     kpi_IOService_start(svc, parent);
     kpi_IOService_registerService(svc, 0u);
+    if (g_ctl.is_root_card) nvstore::on_startup_disk_attached();
     klog("[pectin:sd] Registered IOBlockStorageDevice gen=%u '%s' (%llu MiB, %s, ro=%d)\n",
          new_gen, identity.name,
          static_cast<unsigned long long>(g_ctl.capacity_bytes / (1024ULL * 1024ULL)),
@@ -1893,5 +1900,53 @@ void root_device_resolved() noexcept {
 }
 
 bool is_online() noexcept { return __atomic_load_n(&g_ctl.online, __ATOMIC_ACQUIRE); }
+
+using usb_stor::RawDiskRef;
+
+static bool live_card(uint32_t generation) noexcept {
+    return generation && generation == __atomic_load_n(&g_ctl.active_gen, __ATOMIC_ACQUIRE) &&
+           g_ctl.is_root_card && !g_ctl.read_only && is_online() &&
+           !__atomic_load_n(&g_ctl.ejected, __ATOMIC_ACQUIRE) &&
+           !(g_ctl.cd_enabled && card_physically_absent_fast());
+}
+
+bool raw_disk_for_provider(const IORegistryEntry *provider, RawDiskRef &ref) noexcept {
+    if (!provider || !g_ctl.lock) return false;
+    platform::ScopedIoLock guard(g_ctl.lock);
+    const auto generation = __atomic_load_n(&g_ctl.active_gen, __ATOMIC_ACQUIRE);
+    if (provider != __atomic_load_n(&g_ctl.active_svc, __ATOMIC_ACQUIRE) || !live_card(generation)) return false;
+    ref = {0, generation, kBlockSize, g_ctl.block_count, 0, 0};
+    return true;
+}
+
+static bool raw_io(const RawDiskRef &ref, uint64_t lba, uint32_t n,
+                   void *output, const void *input) noexcept {
+    if (!g_ctl.lock || !n || (!output && !input)) return false;
+    platform::ScopedIoLock guard(g_ctl.lock);
+    if (!live_card(ref.attach_gen) || lba >= g_ctl.block_count || n > g_ctl.block_count - lba) return false;
+    // A full keystore slot can exceed the programmed-I/O buffer.
+    return storage::issue(lba, n, kBlockSize, g_ctl.capacity.blocks(), [&](storage::Chunk chunk) {
+        if (!live_card(ref.attach_gen)) return false;
+        if (input) mem_copy(g_ctl.bounce, static_cast<const uint8_t *>(input) + chunk.offset, chunk.bytes);
+        if (!transfer(chunk.lba, chunk.blocks, output != nullptr, g_ctl.bounce)) return false;
+        if (output) mem_copy(static_cast<uint8_t *>(output) + chunk.offset, g_ctl.bounce, chunk.bytes);
+        return true;
+    }).complete;
+}
+
+bool raw_read(const RawDiskRef &ref, uint64_t lba, uint32_t n, void *data) noexcept {
+    return raw_io(ref, lba, n, data, nullptr);
+}
+
+bool raw_write(const RawDiskRef &ref, uint64_t lba, uint32_t n, const void *data) noexcept {
+    return raw_io(ref, lba, n, nullptr, data);
+}
+
+bool raw_sync_cache(const RawDiskRef &ref) noexcept {
+    // No write cache is enabled. Both transfer paths wait for data inhibit to clear.
+    if (!g_ctl.lock) return false;
+    platform::ScopedIoLock guard(g_ctl.lock);
+    return live_card(ref.attach_gen) && wait_inhibit(0x02u, 1000u);
+}
 
 }  // namespace pectin::sdhci

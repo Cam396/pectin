@@ -26,6 +26,8 @@ fw() {  # fw <name> <boot-mode> <bootargs>: firmware FDT as handed to the kernel
 }
 FWARGS="reboot=w coherent_pool=1M 8250.nr_uarts=1 pci=pcie_bus_safe cgroup_disable=memory numa_policy=interleave nvme.max_host_mem_size_mb=0"
 fw usb-rec 4 "$FWARGS  root=PARTUUID=$ROOT"
+fw sd-rec 1 "$FWARGS root=PARTUUID=$ROOT"
+fw nvme-rec 6 "$FWARGS root=PARTUUID=$ROOT"
 fw usb-norec 4 "$FWARGS "
 fw sd-norec 1 "$FWARGS "
 fw usb-bad 4 "$FWARGS  root=PARTUUID=$ROOT-extra"
@@ -45,6 +47,11 @@ chk "root-matching dictionary for XNU" "$o" "/chosen root-matching = <dict><key>
 chk "keystore uses the same match" "$o" "match UUID = $ROOTU"
 chk "APFS microSD deferred" "$o" "sd:1:- -> DEFERRED"
 chk "USB startup disk early" "$o" "usb:1:$ROOT -> EARLY"
+o=$($T sd-rec.dtb usb:1:$OTHER sd:1:$ROOT 2>&1)
+chk "recorded SD with USB connected" "$o" "sd:1:$ROOT -> EARLY"
+o=$($T nvme-rec.dtb usb:1:$OTHER nvme:1:$ROOT 2>&1)
+chk "recorded drive moved from USB to NVMe" "$o" "nvme:1:$ROOT -> EARLY"
+chk "other USB disk deferred after move" "$o" "usb:1:$OTHER -> DEFERRED"
 # Second macOS / Time Machine USB disk, in either attach order.
 o=$($T usb-rec.dtb usb:1:$OTHER usb:1:$ROOT 2>&1)
 chk "second APFS USB disk deferred" "$o" "usb:1:$OTHER -> DEFERRED"

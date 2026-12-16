@@ -284,6 +284,7 @@ enum mf_format {
    MF_FORMAT_BGRA8_SRGB,
    MF_FORMAT_RG16_UINT,
    MF_FORMAT_BGR10_XR,  /* linear XR, packed by the fragment shader */
+   MF_FORMAT_BGR10A2_UNORM,
 };
 
 /* Bytes per pixel in memory of a colour/depth format. */

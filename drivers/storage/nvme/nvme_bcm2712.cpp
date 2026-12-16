@@ -1067,7 +1067,7 @@ bool register_nvme() noexcept {
     kpi_IOService_registerService(blk, 0u);
     kpi_IOService_registerService(prov, 0u);
     if (pci_dev) kpi_IOService_registerService(pci_dev, 0u);
-    nvstore::on_nvme_disk_attached();
+    nvstore::on_startup_disk_attached();
     return true;
 }
 

@@ -8,8 +8,8 @@
  * now xART load()/save() were patched to no-ops and every boot generated a new D-key.
  *
  * This module provides the missing backend:
- *   - a small dedicated GPT partition on the USB boot
- *     drive, accessed with raw sector I/O through our own PectinUSBStorage driver;
+ *   - a dedicated GPT partition on the startup disk, accessed through
+ *     its USB, NVMe or SD driver;
  *   - an A/B metadata journal with CRC32 (data slot is written and flushed before the
  *     metadata page that points to it), so every EAN write / swap is atomic across power
  *     loss;
@@ -41,9 +41,8 @@ void init() noexcept;
  * for the keystore partition on a worker thread. */
 void on_usb_disk_attached(const usb_stor::RawDiskRef &ref) noexcept;
 
-/* Called by the NVMe block driver after internal PCIe1 NVMe came online.
- * Probes the startup disk's GPT for the keystore partition on a worker thread. */
-void on_nvme_disk_attached() noexcept;
+/* SD and NVMe signal availability. The worker resolves the actual root provider. */
+void on_startup_disk_attached() noexcept;
 
 /* After IOFindBSDRoot: logs whether the persistent store was opened on the startup disk of the
  * IOMedia that actually became root (registry entry ID from bootdev::root_resolved). */

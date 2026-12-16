@@ -1,4 +1,4 @@
-"""Build the Pi 5 / CM5 runtime for Apple's 26B131 vma2 kernelcache."""
+"""Build the BCM2712 runtime for Apple's 26B131 vma2 kernelcache."""
 from collections import Counter
 import hashlib
 import json
@@ -77,12 +77,17 @@ def main():
     profile = json.loads((INPUT / "reference.json").read_text())
     if "pectin_pi5=1" not in profile["arguments"].split():
         raise ValueError("Board discovery requires pectin_pi5=1 in reference.json arguments")
-    board = os.environ.get("PECTIN_BOARD", "pi5-usb")
-    if board not in ("pi5-usb", "cm5-nvme"):
-        raise ValueError(f"Unknown board configuration {board}")
-    cmdline = Path(os.environ["PECTIN_CMDLINE"])
-    if not cmdline.read_bytes().strip():
-        raise ValueError(f"Empty command line for {board}")
+    board = os.environ["PECTIN_BOARD"]
+    installer = os.environ.get("PECTIN_SETUP") == "1"
+    if installer:
+        if board != "universal":
+            raise ValueError("Installer builds require universal firmware settings")
+    else:
+        if board not in ("pi5-usb", "pi500", "cm5-nvme"):
+            raise ValueError(f"Unknown board configuration {board}")
+        cmdline = Path(os.environ["PECTIN_CMDLINE"])
+        if not cmdline.read_bytes().strip():
+            raise ValueError(f"Empty command line for {board}")
     source = (APPLE / "vma2_raw.img").read_bytes()
     if hashlib.sha256(source).hexdigest() != "b9dd1cdf46a499b43fbd2a304ee0da2a2311bfbde5f7bc7bd1cf1e3b9c4b8142":
         raise ValueError("Expected the unpacked 26B131 vma2 kernelcache")
@@ -104,15 +109,20 @@ def main():
     run("interfaces/build.py", "--kc-ref", translated, "--kc-in", shim,
         "--kc-out", drivers, "--build-dir", WORK / "objects")
     patch.finish(drivers, WORK / "vma2_arm64_e.img", linked)
-    run("pack.py", "--trustcaches", ",".join(str(APPLE / (name + ".trustcache")) for name in CACHES),
+    records = [] if installer else profile["records"]
+    caches = [APPLE / (name + ".trustcache") for name in CACHES]
+    common = ["--extra-args", profile["arguments"], "--sip-config", profile["configuration"],
+              "--mem-gb", "3", "--product-name", "Raspberry Pi 5", "--soc-name", "Broadcom BCM2712",
+              "--pi5-identity", "--wifi-firmware-dir", FIRMWARE, "--splash", ROOT / "platform/bcm2712/pectin.rle"]
+    # Prepared disks carry their own GPT selector, independent of discovery order.
+    root = [] if installer else ["--root-dev", "disk0s3"]
+    run("pack.py", *common, *root,
+        "--trustcaches", ",".join(map(str, caches)),
         "--extra-bins", BUNDLE / "Contents/MacOS" / PLUGIN,
-        "--extra-cdhashes", ",".join(profile["records"]), "--extra-args", profile["arguments"],
-        "--sip-config", profile["configuration"], "--mem-gb", "3", "--root-dev", "disk0s3",
-        "--product-name", "Raspberry Pi 5", "--soc-name", "Broadcom BCM2712", "--pi5-identity",
-        "--wifi-firmware-dir", FIRMWARE, "--splash", ROOT / "platform/bcm2712/pectin.rle",
-        "--out", BOOT / "kernel_2712.img")
+        "--extra-cdhashes", ",".join(records), "--out", BOOT / "kernel_2712.img")
     shutil.copyfile(ROOT / "config" / (board + ".txt"), BOOT / "config.txt")
-    shutil.copyfile(cmdline, BOOT / "cmdline.txt")
+    if not installer:
+        shutil.copyfile(cmdline, BOOT / "cmdline.txt")
     shutil.copyfile(ROOT / "build/tf-a/build/rpi5/release/bl31.bin", BOOT / "armstub8-2712.bin")
     for item in FIRMWARE.glob("bcm2712*.dtb"):
         shutil.copyfile(item, BOOT / item.name)

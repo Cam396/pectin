@@ -525,6 +525,7 @@ void init() noexcept {
 }
 
 bool has_recorded_root() noexcept { return g.recorded; }
+bool booted_from_sd() noexcept { return g.transport == Transport::Sd; }
 
 bool entry_is_recorded_root(const uint8_t *e) noexcept {
     return g.recorded && storage::gpt::apfs(e) && bytes_eq(e + 16, g.gpt, 16u);

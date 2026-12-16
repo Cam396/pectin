@@ -1,5 +1,4 @@
 PROFILE ?= pectin
-BOARD ?= pi5-usb
 export PECTIN_GRAPHICS_DIAGNOSTICS ?= 0
 ifneq ($(PECTIN_GRAPHICS_DIAGNOSTICS),0)
 ifneq ($(PECTIN_GRAPHICS_DIAGNOSTICS),1)
@@ -7,16 +6,23 @@ $(error PECTIN_GRAPHICS_DIAGNOSTICS must be 0 or 1)
 endif
 endif
 export PECTIN_INPUTS ?= $(CURDIR)/inputs
-export PECTIN_BOARD := $(BOARD)
 export PECTIN_PROFILE := $(PROFILE)
+ifeq ($(PECTIN_SETUP),1)
+# The installer assigns the actual disk UUID when it assembles each drive.
+export PECTIN_BOARD := universal
+OUTPUT_BASE := $(CURDIR)/build/prepare
+else
+BOARD ?= pi5-usb
+export PECTIN_BOARD := $(BOARD)
 ifeq ($(BOARD),pi5-usb)
 OUTPUT_BASE := $(CURDIR)/build
 export PECTIN_CMDLINE := $(PECTIN_INPUTS)/cmdline.txt
-else ifeq ($(BOARD),cm5-nvme)
-OUTPUT_BASE := $(CURDIR)/build/cm5-nvme
-export PECTIN_CMDLINE := $(PECTIN_INPUTS)/cm5-nvme/cmdline.txt
+else ifneq ($(filter cm5-nvme pi500,$(BOARD)),)
+OUTPUT_BASE := $(CURDIR)/build/$(BOARD)
+export PECTIN_CMDLINE := $(PECTIN_INPUTS)/$(BOARD)/cmdline.txt
 else
-$(error BOARD must be pi5-usb or cm5-nvme)
+$(error BOARD must be pi5-usb, pi500 or cm5-nvme)
+endif
 endif
 ifeq ($(PROFILE),compat)
 export PECTIN_OUTPUT := $(OUTPUT_BASE)/compat
@@ -37,7 +43,9 @@ runtime: check-board graphics timebase
 
 .PHONY: check-board
 check-board:
+ifneq ($(PECTIN_SETUP),1)
 	@test -s "$(PECTIN_CMDLINE)" || { echo "Missing $(BOARD) root selection in $(PECTIN_CMDLINE)" >&2; exit 1; }
+endif
 
 graphics: mesa
 	bash graphics/build.sh

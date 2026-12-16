@@ -8,7 +8,7 @@ H=$(cd "$(dirname "$0")" && pwd); SRC=$(dirname "$H")
 OBJ=${1:?usage: run_nvstore_tests.sh <kext build dir, e.g. build/output/work/objects>}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 /usr/bin/clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -w -I "$SRC/../kernel/runtime" -I "$SRC/../platform/bcm2712" \
-    -I "$SRC/../drivers/storage" -I "$SRC/../drivers/storage/nvme" -I "$SRC/../drivers/usb" \
+    -I "$SRC/../drivers/storage/sdhci" -I "$SRC/../drivers/storage" -I "$SRC/../drivers/storage/nvme" -I "$SRC/../drivers/usb" \
     -I "$SRC/../drivers/ethernet" -I "$OBJ" \
     "$H/nvstore_host_test.cpp" "$SRC/../kernel/runtime/nvstore_ean.cpp" -o "$W/nvtest" || exit 1
 python3 -B - "$H" "$W" <<'PYEOF' || exit 1
@@ -91,8 +91,8 @@ reject "DT boot UUID overrides rd" disk.img "device tree overrides" DT_BOOT_UUID
 reject "ambiguous BSD match rejected" disk.img "ambiguous startup media" DUPLICATE_MEDIA=1
 reject "ambiguous topology rejected" disk.img "ambiguous provider chain" AMBIGUOUS_PARENT=1
 reject "non-GPT provider rejected" disk.img "unexpected or ambiguous provider" BAD_PROVIDER_CHAIN=1
-reject "detached provider rejected" disk.img "live pre-root USB" DETACHED_PROVIDER=1
-reject "late provider rejected" disk.img "live pre-root USB" LATE_PROVIDER=1
+reject "detached provider rejected" disk.img "no live startup storage provider" DETACHED_PROVIDER=1
+reject "late provider rejected" disk.img "no live startup storage provider" LATE_PROVIDER=1
 reject "invalid IOMedia UUID rejected" disk.img "valid GPT UUID" MEDIA_UUID=invalid
 reject "different IOMedia UUID rejected" disk.img "UUID is missing" MEDIA_UUID=FFFFFFFF-0123-4567-89AB-CDEF01234567
 reject "duplicate GPT UUID rejected" duplicate-root.img "unique APFS GPT entry"
@@ -117,6 +117,17 @@ done
 # the store follows the same IOMedia UUID match that /chosen root-matching gives IOFindBSDRoot,
 # whatever rd= says and in whatever order the disks attach.
 P=01234567-89ab-cdef-0123-456789abcdef
+cp disk.img moved.img
+o=$(ROOT_PARTUUID=$P BA_rd= "$T" moved.img save:1:57 2>&1)
+chk "initialize from USB enclosure" "$o" "store mode: PERSISTENT"
+o=$(STARTUP_BUS=NVMe ROOT_PARTUUID=$P BA_rd= "$T" moved.img read:xrtC 2>&1)
+chk "same partition now on NVMe" "$o" "to NVMe attachment"
+chk "NVMe retains USB installation" "$o" "fill=0x57"
+cp disk.img sd.img
+o=$(STARTUP_BUS=SD ROOT_PARTUUID=$P BA_rd= "$T" sd.img save:1:58 2>&1)
+chk "SD selected" "$o" "to SD attachment"
+o=$(STARTUP_BUS=SD ROOT_PARTUUID=$P BA_rd= "$T" sd.img read:xrtC 2>&1)
+chk "SD persistent after reboot" "$o" "fill=0x58"
 for attach_first in yes no; do
   cp disk.img c.img; cp disk.img other.img
   if [ "$attach_first" = yes ]; then

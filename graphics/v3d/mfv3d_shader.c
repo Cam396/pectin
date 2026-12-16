@@ -1147,6 +1147,7 @@ rt_pipe_format(enum mf_format f, bool *is_f32, bool *is_uint)
    case MF_FORMAT_R32F:          *is_f32 = true; return PIPE_FORMAT_R32_FLOAT;
    case MF_FORMAT_R8_UNORM:      return PIPE_FORMAT_R8_UNORM;
    case MF_FORMAT_RG8_UNORM:     return PIPE_FORMAT_R8G8_UNORM;
+   case MF_FORMAT_BGR10A2_UNORM:
    case MF_FORMAT_RGB10A2_UNORM: return PIPE_FORMAT_R10G10B10A2_UNORM;
    case MF_FORMAT_RGBA8_SRGB:
    case MF_FORMAT_BGRA8_SRGB:    return PIPE_FORMAT_R8G8B8A8_SRGB;
