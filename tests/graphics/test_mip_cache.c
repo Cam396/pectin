@@ -239,8 +239,8 @@ static void separated_triangles(void)
    CHECK(dst);
    struct mf_rt_target rt = {.load = MF_LOAD_LOAD, .store = true};
    mf_surface_init_raster(&rt.surf, dst, 0, w, h, w*4, fmt);
-   enum { LIST, TWO, UNKNOWN, SHORT, BAD_W, STRIP, CLEAR, CLIPPED };
-   for (unsigned mode = LIST; mode <= CLIPPED; ++mode) {
+   enum { LIST, TWO, UNKNOWN, SHORT, BAD_W, STRIP, CLEAR, CLIPPED, MIXED, FULL };
+   for (unsigned mode = LIST; mode <= FULL; ++mode) {
       struct mfrp_pass *p = calloc(1, sizeof(*p));
       CHECK(p);
       p->width = w; p->height = h;
@@ -250,7 +250,7 @@ static void separated_triangles(void)
       CHECK(mf_job_begin_targets(&g_dev, j, NULL, &rt, 1, w, h, 1));
       j->render_bbox_only = true;
       j->bb_x1 = w; j->bb_y1 = h;
-      j->draw_count = mode == TWO || mode == UNKNOWN ? 2 : 1;
+      j->draw_count = mode == TWO || mode == UNKNOWN || mode == MIXED || mode == FULL ? 2 : 1;
       matrix[15] = mode == BAD_W ? 0 : 1;
       matrix[12] = mode == CLIPPED ? 1 : 0;
       p->qc[0] = (struct rp_qc_bounds){.vertex=&vb, .matrix=&mb, .index=&ib,
@@ -261,11 +261,18 @@ static void separated_triangles(void)
          p->qc[1].ioff = 3*sizeof(uint16_t);
       }
       if (mode == CLIPPED) j->bb_x1 = 64;
+      if (mode == MIXED || mode == FULL) {
+         p->qc[1] = p->qc[0];
+         p->qc[0] = (struct rp_qc_bounds){0};
+         struct mf_draw draw = {.has_scissor=true, .sc_x0=960, .sc_y0=540, .sc_x1=962, .sc_y1=542};
+         if (mode == FULL) draw.has_scissor = false;
+         rp_record_clip(p, &p->qc[0], &draw);
+      }
       mfrp_ws_bound_draws(p, unmapped, NULL);
       struct mf_submit_cl cmd;
       CHECK(mf_job_end(j, &cmd));
-      if (mode == LIST || mode == TWO) {
-         CHECK(j->perf_st_emit == 2);
+      if (mode == LIST || mode == TWO || mode == MIXED) {
+         CHECK(j->perf_st_emit == (mode == MIXED ? 3 : 2));
          CHECK(!j->store_bounds.x0 && !j->store_bounds.y0);
          CHECK(j->store_bounds.x1 == w && j->store_bounds.y1 == h);
       } else if (mode == CLIPPED) {

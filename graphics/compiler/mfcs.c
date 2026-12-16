@@ -6627,6 +6627,7 @@ struct mfrp_pass {
    struct rp_qc_bounds {
       const struct mf_bo *vertex, *matrix, *index;
       uint32_t voff, moff, ioff, n, index_bytes, vertex_bytes;
+      struct mf_rect clip;
       bool strip;
    } qc[16];
    uint64_t gpu_us;
@@ -8299,6 +8300,17 @@ rp_prim(uint8_t mtl, bool *ok)
    }
 }
 
+/* The hardware clip window intersects this scissor with the viewport.
+ * A draw whose vertex transform we don't know can cover at most this area. */
+static void
+rp_record_clip(const struct mfrp_pass *ps, struct rp_qc_bounds *q, const struct mf_draw *d)
+{
+   if (d->has_scissor && d->sc_x0 < d->sc_x1 && d->sc_y0 < d->sc_y1 &&
+       d->sc_x1 <= ps->width && d->sc_y1 <= ps->height &&
+       (d->sc_x0 || d->sc_y0 || d->sc_x1 < ps->width || d->sc_y1 < ps->height))
+      q->clip = (struct mf_rect){d->sc_x0, d->sc_y0, d->sc_x1, d->sc_y1};
+}
+
 int
 mfrp_draw(struct mfrp_pass *ps, const struct mfrp_draw_state *st, const struct mfrp_draw *dr, char *err,
           size_t err_size)
@@ -8662,6 +8674,9 @@ mfrp_draw(struct mfrp_pass *ps, const struct mfrp_draw_state *st, const struct m
          .index_bytes = dr->indexed ? (dr->index_type ? 4u : 2u) : 0,
          .vertex_bytes = st->vs.buffers[1].bytes ? st->vs.buffers[1].bytes_len : st->vs.buffers[1].size
       };
+   } else if (ps->njobs == 1 && ps->job.draw_count && ps->job.draw_count <= ARRAY_SIZE(ps->qc) &&
+              p->vs.read_only && p->fs.read_only) {
+      rp_record_clip(ps, &ps->qc[ps->job.draw_count - 1], &d);
    }
    ret = 1;
 out_free:
@@ -8693,6 +8708,10 @@ rp_qc_input(const struct mf_bo *bo, uint32_t off, uint32_t need, mfrp_ws_lookup 
 static bool
 rp_cover_draw(struct mfrp_pass *ps, const struct rp_qc_bounds *q, mfrp_ws_lookup lookup, void *ctx)
 {
+   if (q->clip.x1) {
+      mf_job_cover(&ps->job, &q->clip, 1, NULL, 0);
+      return true;
+   }
    if (!q->n)
       return false;
    const uint8_t *vp = rp_qc_input(q->vertex, q->voff, q->vertex_bytes, lookup, ctx);
