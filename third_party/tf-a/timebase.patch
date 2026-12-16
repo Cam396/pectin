@@ -1,0 +1,176 @@
+diff --git a/plat/rpi/common/include/rpi_shared.h b/plat/rpi/common/include/rpi_shared.h
+index dfbd34d..1b13813 100644
+--- a/plat/rpi/common/include/rpi_shared.h
++++ b/plat/rpi/common/include/rpi_shared.h
+@@ -34,6 +34,9 @@ void rpi3_setup_page_tables(uintptr_t total_base, size_t total_size,
+ 
+ uintptr_t rpi4_get_dtb_address(void);
+ 
++/* Called once from bl31_early_platform_setup2 after the counter prescaler is set. */
++void rpi_counter_setup(void);
++
+ /* Optional functions required in the Raspberry Pi 3 port */
+ unsigned int plat_rpi3_calc_core_pos(u_register_t mpidr);
+ 
+diff --git a/plat/rpi/common/rpi3_common.c b/plat/rpi/common/rpi3_common.c
+index 44031fb..ac241c5 100644
+--- a/plat/rpi/common/rpi3_common.c
++++ b/plat/rpi/common/rpi3_common.c
+@@ -215,6 +215,7 @@ uint32_t rpi3_get_spsr_for_bl33_entry(void)
+ #endif
+ }
+ 
++#pragma weak plat_get_syscnt_freq2
+ unsigned int plat_get_syscnt_freq2(void)
+ {
+ 	return SYS_COUNTER_FREQ_IN_TICKS;
+diff --git a/plat/rpi/common/rpi4_bl31_setup.c b/plat/rpi/common/rpi4_bl31_setup.c
+index a7228fd..6802805 100644
+--- a/plat/rpi/common/rpi4_bl31_setup.c
++++ b/plat/rpi/common/rpi4_bl31_setup.c
+@@ -93,6 +93,11 @@ uintptr_t rpi4_get_dtb_address(void)
+ #endif
+ }
+ 
++#pragma weak rpi_counter_setup
++void rpi_counter_setup(void)
++{
++}
++
+ static void ldelay(register_t delay)
+ {
+ 	__asm__ volatile (
+@@ -129,6 +134,9 @@ void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
+ 	/* Early GPU firmware revisions need a little break here. */
+ 	ldelay(100000);
+ 
++	/* Platform hook: may reprogram the prescaler (rpi5 Apple timebase). */
++	rpi_counter_setup();
++
+ 	/* Initialize the console to provide early debug support. */
+ 	rpi3_console_init();
+ 
+diff --git a/plat/rpi/rpi5/platform.mk b/plat/rpi/rpi5/platform.mk
+index 2f6d386..e028c28 100644
+--- a/plat/rpi/rpi5/platform.mk
++++ b/plat/rpi/rpi5/platform.mk
+@@ -100,6 +100,11 @@ ifdef RPI3_PRELOADED_DTB_BASE
+ $(eval $(call add_define,RPI3_PRELOADED_DTB_BASE))
+ endif
+ $(eval $(call add_define,RPI3_RUNTIME_UART))
++
++# Run the system counter at Apple's fixed 24 MHz (see rpi5_setup.c).
++RPI5_APPLE_TIMEBASE		?= 1
++$(eval $(call assert_boolean,RPI5_APPLE_TIMEBASE))
++$(eval $(call add_define,RPI5_APPLE_TIMEBASE))
+ $(eval $(call add_define,RPI3_USE_UEFI_MAP))
+ 
+ ifeq (${ARCH},aarch32)
+diff --git a/plat/rpi/rpi5/rpi5_setup.c b/plat/rpi/rpi5/rpi5_setup.c
+index de82300..54bb4d8 100644
+--- a/plat/rpi/rpi5/rpi5_setup.c
++++ b/plat/rpi/rpi5/rpi5_setup.c
+@@ -4,9 +4,102 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <stdint.h>
++
++#include <arch_helpers.h>
++#include <common/debug.h>
++#include <lib/mmio.h>
++#include <platform_def.h>
++
++#include <rpi_hw.h>
+ #include <rpi_shared.h>
+ 
++#if RPI5_APPLE_TIMEBASE
++/*
++ * Apple timebase.
++ *
++ * Every Apple silicon Mac has a 24 MHz system counter, and macOS for arm64
++ * relies on it: the Swift concurrency runtime converts sleep deadlines to
++ * mach ticks as nsec * 3 / 125 without asking mach_timebase_info(), so with
++ * the BCM2712's 54 MHz counter every Task.sleep() wakes immediately.
++ *
++ * The ARM local block derives the counter from the 54 MHz crystal: each
++ * crystal clock adds PRESCALER / 2^31 to the counter. 2^31 * 24 / 54 rounds
++ * to 0x38e38e39, i.e. 24,000,000.003 Hz (0.12 ppb). The rate is then checked
++ * against the free-running 1 MHz SoC system timer; if the counter does not
++ * run at 24 MHz the prescaler goes back to 1:1 and 54 MHz is kept, so that
++ * CNTFRQ_EL0 always matches the counter.
++ */
++#define RPI5_PRESCALER_DIV1		U(0x80000000)
++#define RPI5_PRESCALER_24MHZ		U(0x38e38e39)
++#define RPI5_APPLE_COUNTER_FREQ		U(24000000)
++#define RPI5_SYSTIMER_CLO		(RPI_IO_BASE + ULL(0x7c003004))
++#define RPI5_MEASURE_US			U(10000)
++
++static unsigned int rpi5_syscnt_freq = SYS_COUNTER_FREQ_IN_TICKS;
++static uint64_t rpi5_measured_ticks;	/* counter ticks in RPI5_MEASURE_US */
++
++/* Counter ticks during RPI5_MEASURE_US of the 1 MHz system timer, 0 on timeout. */
++static uint64_t rpi5_measure_counter(void)
++{
++	/* Bound every wait by 100 ms of a 54 MHz counter (225 ms at 24 MHz). */
++	const uint64_t bound = SYS_COUNTER_FREQ_IN_TICKS / 10U;
++	uint64_t start = read_cntpct_el0();
++	uint32_t t0 = mmio_read_32(RPI5_SYSTIMER_CLO);
++	uint64_t c0, c1;
++
++	/* Start on a system timer edge. */
++	while (mmio_read_32(RPI5_SYSTIMER_CLO) == t0) {
++		if ((read_cntpct_el0() - start) > bound) {
++			return 0U;
++		}
++	}
++	t0 = mmio_read_32(RPI5_SYSTIMER_CLO);
++	isb();
++	c0 = read_cntpct_el0();
++	while ((uint32_t)(mmio_read_32(RPI5_SYSTIMER_CLO) - t0) < RPI5_MEASURE_US) {
++		if ((read_cntpct_el0() - c0) > bound) {
++			return 0U;
++		}
++	}
++	isb();
++	c1 = read_cntpct_el0();
++	return c1 - c0;
++}
++
++void rpi_counter_setup(void)
++{
++	const uint64_t expect = (uint64_t)RPI5_APPLE_COUNTER_FREQ /
++				(1000000U / RPI5_MEASURE_US);
++	uint64_t ticks;
++
++	mmio_write_32(RPI4_LOCAL_CONTROL_PRESCALER, RPI5_PRESCALER_24MHZ);
++	dsbsy();
++	ticks = rpi5_measure_counter();
++	rpi5_measured_ticks = ticks;
++
++	/* The window is exact to +-1 us (0.01 %); accept 0.5 %, reject 54 MHz (+125 %). */
++	if ((ticks > (expect - expect / 200U)) &&
++	    (ticks < (expect + expect / 200U))) {
++		rpi5_syscnt_freq = RPI5_APPLE_COUNTER_FREQ;
++	} else {
++		mmio_write_32(RPI4_LOCAL_CONTROL_PRESCALER, RPI5_PRESCALER_DIV1);
++		dsbsy();
++		rpi5_syscnt_freq = SYS_COUNTER_FREQ_IN_TICKS;
++	}
++}
++
++unsigned int plat_get_syscnt_freq2(void)
++{
++	return rpi5_syscnt_freq;
++}
++#endif /* RPI5_APPLE_TIMEBASE */
++
+ void plat_rpi_bl31_custom_setup(void)
+ {
+-	/* Nothing to do here yet. */
++#if RPI5_APPLE_TIMEBASE
++	NOTICE("rpi5: counter %u Hz (%llu ticks in %u us, prescaler 0x%x)\n",
++	       rpi5_syscnt_freq, (unsigned long long)rpi5_measured_ticks,
++	       RPI5_MEASURE_US, mmio_read_32(RPI4_LOCAL_CONTROL_PRESCALER));
++#endif
+ }

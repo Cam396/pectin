@@ -1,0 +1,256 @@
+{
+  "translated_sha256": "cd8f505a4ac420dd48c93c5275a7124281b02978aca02ec2460fc49923c64ed2",
+  "private": {
+    "kpi_clock_initialize_calendar": ["__TEXT_EXEC", "0xfffffe0009f1e070"],
+    "kpi_OSKext_sKextLock": ["__DATA", "0xfffffe000ac7cb08"]
+  },
+  "tables": {
+    "__ZTV8AppleSMC": {
+      "count": 311,
+      "constant": "kVtableSlotsAppleSMC"
+    },
+    "__ZTV19AppleUSBAudioEngine": {
+      "count": 435,
+      "methods": {
+        "kSlotAudioCurrentFrame": [333, "__ZN19AppleUSBAudioEngine21getCurrentSampleFrameEv"],
+        "kSlotAudioHiRes": [389, "__ZN19AppleUSBAudioEngine33driverDesiresHiResSampleIntervalsEv"]
+      }
+    },
+    "__ZTV22AppleUSBHostController": {
+      "count": 385,
+      "constant": "kVtableSlotsAppleUSBHostController",
+      "methods": {
+        "kSlotUsbHcCreatePorts": [360, "__ZN22AppleUSBHostController11createPortsEv"]
+      }
+    },
+    "__ZTV16AppleUSBHostPort": {
+      "count": 343,
+      "constant": "kVtableSlotsAppleUSBHostPort"
+    },
+    "__ZTV17AppleUSBIORequest": {
+      "count": 85,
+      "methods": {
+        "kSlotUsbReqComplete": [45, "__ZN17AppleUSBIORequest8completeEv"],
+        "kSlotUsbReqCancel": [46, "__ZN17AppleUSBIORequest6cancelEv"],
+        "kSlotUsbReqGetBuffer": [48, "__ZNK17AppleUSBIORequest9getBufferEv"],
+        "kSlotUsbReqGetIOLength": [50, "__ZNK17AppleUSBIORequest11getIOLengthEv"],
+        "kSlotUsbReqGetRequest": [52, "__ZNK17AppleUSBIORequest10getRequestEv"],
+        "kSlotUsbReqSetStatus": [56, "__ZN17AppleUSBIORequest9setStatusEi"],
+        "kSlotUsbReqSetBytesTransferred": [57, "__ZN17AppleUSBIORequest19setBytesTransferredEj"],
+        "kSlotUsbReqSetTimeStamp": [58, "__ZN17AppleUSBIORequest12setTimeStampEy"],
+        "kSlotUsbReqGetDevice": [75, "__ZNK17AppleUSBIORequest9getDeviceEv"],
+        "kSlotUsbReqGetPipe": [76, "__ZNK17AppleUSBIORequest7getPipeEv"]
+      }
+    },
+    "__ZTV12AppleUSBVHCI": {
+      "count": 396,
+      "methods": {
+        "kSlotUsbHcCreateDevice": [297, "__ZN12AppleUSBVHCI12createDeviceE31tInternalUSBHostConnectionSpeedjj"],
+        "kSlotUsbHcDestroyDevice": [298, "__ZN12AppleUSBVHCI13destroyDeviceEP15IOUSBHostDevice"],
+        "kSlotUsbHcCreatePipeGated": [322, "__ZN12AppleUSBVHCI15createPipeGatedEPN22AppleUSBHostController14CreatePipeArgsERP13IOUSBHostPipe"],
+        "kSlotUsbHcIoGated": [323, "__ZN12AppleUSBVHCI7ioGatedEP19AppleUSBHostRequest"],
+        "kSlotUsbHcAbortPipeGated": [324, "__ZN12AppleUSBVHCI14abortPipeGatedEP13IOUSBHostPipeiP9IOService"],
+        "kSlotUsbHcClearPipeStallGated": [325, "__ZN12AppleUSBVHCI19clearPipeStallGatedEP13IOUSBHostPipe"],
+        "kSlotUsbHcSuspendPipesGated": [326, "__ZN12AppleUSBVHCI17suspendPipesGatedEP15IOUSBHostDevice"],
+        "kSlotUsbHcResumePipesGated": [327, "__ZN12AppleUSBVHCI16resumePipesGatedEP15IOUSBHostDevice"],
+        "kSlotUsbHcAdjustPipeGated": [328, "__ZN12AppleUSBVHCI15adjustPipeGatedEP13IOUSBHostPipeRNS0_22StandardUSBDescriptorsE"],
+        "kSlotUsbHcClosePipeGated": [329, "__ZN12AppleUSBVHCI14closePipeGatedEP13IOUSBHostPipe"],
+        "kSlotUsbHcEnableStreamsGated": [330, "__ZN12AppleUSBVHCI18enableStreamsGatedEP13IOUSBHostPipe"],
+        "kSlotUsbHcDisableStreamsGated": [331, "__ZN12AppleUSBVHCI19disableStreamsGatedEP13IOUSBHostPipe"],
+        "kSlotUsbHcCreateStreamGated": [332, "__ZN12AppleUSBVHCI17createStreamGatedEP15IOUSBHostDeviceP13IOUSBHostPipejRP15IOUSBHostStream"],
+        "kSlotUsbHcAbortStreamGated": [333, "__ZN12AppleUSBVHCI16abortStreamGatedEP15IOUSBHostStreami"],
+        "kSlotUsbHcCloseStreamGated": [334, "__ZN12AppleUSBVHCI16closeStreamGatedEP15IOUSBHostStream"],
+        "kSlotUsbHcGetDMACommand": [336, "__ZN12AppleUSBVHCI13getDMACommandEjj"],
+        "kSlotUsbHcFilterOccurred": [361, "__ZN12AppleUSBVHCI14filterOccurredEP28IOFilterInterruptEventSource"],
+        "kSlotUsbHcInterruptOccurred": [362, "__ZN12AppleUSBVHCI17interruptOccurredEP22IOInterruptEventSourcei"],
+        "kSlotUsbHcGetRawMicroFrameCount": [381, "__ZN12AppleUSBVHCI21getRawMicroFrameCountEv"],
+        "kSlotUsbHcMakeMicroframeNumber": [382, "__ZNK12AppleUSBVHCI20makeMicroframeNumberEyy"],
+        "kSlotUsbHcGenerateRawRefMicroframe": [383, "__ZN12AppleUSBVHCI30generateRawReferenceMicroframeERy"]
+      }
+    },
+    "__ZTV16AppleUSBVHCIPort": {
+      "count": 344,
+      "methods": {
+        "kSlotUsbPortPowerOff": [305, "__ZN16AppleUSBVHCIPort8powerOffEv"],
+        "kSlotUsbPortPowerOn": [306, "__ZN16AppleUSBVHCIPort7powerOnEv"],
+        "kSlotUsbPortSuspend": [307, "__ZN16AppleUSBVHCIPort7suspendEv"],
+        "kSlotUsbPortResume": [308, "__ZN16AppleUSBVHCIPort6resumeEv"],
+        "kSlotUsbPortResetAndCreateDevice": [309, "__ZN16AppleUSBVHCIPort20resetAndCreateDeviceEj"],
+        "kSlotUsbPortInterruptOccurred": [318, "__ZN16AppleUSBVHCIPort17interruptOccurredEP22IOInterruptEventSourcei"],
+        "kSlotUsbPortGetPortStatusGated": [337, "__ZN16AppleUSBVHCIPort18getPortStatusGatedERj"],
+        "kSlotUsbPortGetPortSpeed": [338, "__ZN16AppleUSBVHCIPort12getPortSpeedEv"]
+      }
+    },
+    "__ZTV29AppleVirtIOBlockStorageDevice": {
+      "count": 326,
+      "methods": {
+        "kSlotBlkDoEjectMedia": [272, "__ZN29AppleVirtIOBlockStorageDevice12doEjectMediaEv"],
+        "kSlotBlkDoFormatMedia": [273, "__ZN29AppleVirtIOBlockStorageDevice13doFormatMediaEy"],
+        "kSlotBlkDoGetFormatCapacities": [274, "__ZNK29AppleVirtIOBlockStorageDevice21doGetFormatCapacitiesEPyj"],
+        "kSlotBlkDoLockUnlockMedia": [275, "__ZN29AppleVirtIOBlockStorageDevice17doLockUnlockMediaEb"],
+        "kSlotBlkDoSynchronizeCache": [276, "__ZN29AppleVirtIOBlockStorageDevice18doSynchronizeCacheEv"],
+        "kSlotBlkGetVendorString": [277, "__ZN29AppleVirtIOBlockStorageDevice15getVendorStringEv"],
+        "kSlotBlkGetProductString": [278, "__ZN29AppleVirtIOBlockStorageDevice16getProductStringEv"],
+        "kSlotBlkGetRevisionString": [279, "__ZN29AppleVirtIOBlockStorageDevice17getRevisionStringEv"],
+        "kSlotBlkGetAdditionalInfo": [280, "__ZN29AppleVirtIOBlockStorageDevice29getAdditionalDeviceInfoStringEv"],
+        "kSlotBlkReportBlockSize": [281, "__ZN29AppleVirtIOBlockStorageDevice15reportBlockSizeEPy"],
+        "kSlotBlkReportEjectability": [282, "__ZN29AppleVirtIOBlockStorageDevice18reportEjectabilityEPb"],
+        "kSlotBlkReportLockability": [283, "__ZN29AppleVirtIOBlockStorageDevice17reportLockabilityEPb"],
+        "kSlotBlkReportMaxValidBlock": [284, "__ZN29AppleVirtIOBlockStorageDevice19reportMaxValidBlockEPy"],
+        "kSlotBlkReportMediaState": [285, "__ZN29AppleVirtIOBlockStorageDevice16reportMediaStateEPbS0_"],
+        "kSlotBlkReportPollRequirements": [286, "__ZN29AppleVirtIOBlockStorageDevice22reportPollRequirementsEPbS0_"],
+        "kSlotBlkReportRemovability": [287, "__ZN29AppleVirtIOBlockStorageDevice18reportRemovabilityEPb"],
+        "kSlotBlkReportWriteProtection": [288, "__ZN29AppleVirtIOBlockStorageDevice21reportWriteProtectionEPb"],
+        "kSlotBlkGetWriteCacheState": [289, "__ZN29AppleVirtIOBlockStorageDevice18getWriteCacheStateEPb"],
+        "kSlotBlkSetWriteCacheState": [290, "__ZN29AppleVirtIOBlockStorageDevice18setWriteCacheStateEb"],
+        "kSlotBlkDoAsyncReadWrite": [291, "__ZN29AppleVirtIOBlockStorageDevice16doAsyncReadWriteEP18IOMemoryDescriptoryyP19IOStorageAttributesP19IOStorageCompletion"],
+        "kSlotBlkDoDiscard": [293, "__ZN20IOBlockStorageDevice9doDiscardEyy"],
+        "kSlotBlkDoUnmap": [294, "__ZN29AppleVirtIOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj"],
+        "kSlotBlkDoSynchronize": [296, "__ZN20IOBlockStorageDevice13doSynchronizeEyyj"]
+      }
+    },
+    "__ZTV23AppleVirtualPlatformRTC": {
+      "count": 289,
+      "methods": {
+        "kSlotRtcGetGMTTimeOfDay": [272, "__ZN23AppleVirtualPlatformRTC15getGMTTimeOfDayEv"],
+        "kSlotRtcSetGMTTimeOfDay": [273, "__ZN23AppleVirtualPlatformRTC15setGMTTimeOfDayEl"],
+        "kSlotRtcSetAlarmEnable": [276, "__ZN23AppleVirtualPlatformRTC14setAlarmEnableEj"]
+      }
+    },
+    "__ZTV13IOAccelerator": {
+      "count": 272,
+      "constant": "kVtableSlotsIOAccelerator"
+    },
+    "__ZTV13IOAudioDevice": {
+      "count": 330,
+      "constant": "kVtableSlotsIOAudioDevice",
+      "methods": {
+        "kSlotAudioDeviceInitHardware": [304, "__ZN13IOAudioDevice12initHardwareEP9IOService"]
+      }
+    },
+    "__ZTV13IOAudioEngine": {
+      "count": 390,
+      "constant": "kVtableSlotsIOAudioEngine",
+      "methods": {
+        "kSlotAudioFormatExtended": [272, "__ZN13IOAudioEngine19performFormatChangeEP13IOAudioStreamPK20_IOAudioStreamFormatPK29_IOAudioStreamFormatExtensionPK18_IOAudioSampleRate"],
+        "kSlotAudioErase": [277, "__ZN13IOAudioEngine18eraseOutputSamplesEPKvPvjjPK20_IOAudioStreamFormatP13IOAudioStream"],
+        "kSlotAudioEngineInitHardware": [322, "__ZN13IOAudioEngine12initHardwareEP9IOService"],
+        "kSlotAudioStartEngine": [338, "__ZN13IOAudioEngine23performAudioEngineStartEv"],
+        "kSlotAudioStopEngine": [339, "__ZN13IOAudioEngine22performAudioEngineStopEv"],
+        "kSlotAudioClip": [351, "__ZN13IOAudioEngine17clipOutputSamplesEPKvPvjjPK20_IOAudioStreamFormatP13IOAudioStream"],
+        "kSlotAudioFormat": [357, "__ZN13IOAudioEngine19performFormatChangeEP13IOAudioStreamPK20_IOAudioStreamFormatPK18_IOAudioSampleRate"],
+        "kSlotAudioStartClient": [384, "__ZN13IOAudioEngine11startClientEP23IOAudioEngineUserClient"],
+        "kSlotAudioIncrementClients": [386, "__ZN13IOAudioEngine26incrementActiveUserClientsEv"]
+      }
+    },
+    "__ZTV20IOBlockStorageDevice": {
+      "count": 326,
+      "constant": "kVtableSlotsIOBlockStorageDevice"
+    },
+    "__ZTV19IOEthernetInterface": {
+      "count": 346,
+      "constant": "kVtableSlotsIOEthernetInterface",
+      "methods": {
+        "kSlotEthIsPrimary": [272, "__ZNK18IONetworkInterface18isPrimaryInterfaceEv"],
+        "kSlotEthIsRegistered": [274, "__ZNK18IONetworkInterface12isRegisteredEv"],
+        "kSlotEthGetController": [276, "__ZNK18IONetworkInterface13getControllerEv"],
+        "kSlotEthGetNamePrefix": [282, "__ZNK19IOEthernetInterface13getNamePrefixEv"],
+        "kSlotEthGetUnitNumber": [289, "__ZNK18IONetworkInterface13getUnitNumberEv"],
+        "kSlotEthGetIfnet": [307, "__ZNK18IONetworkInterface8getIfnetEv"]
+      }
+    },
+    "__ZTV5IOGPU": {
+      "count": 322,
+      "constant": "kVtableSlotsIOGPU"
+    },
+    "__ZTV11IOHIDDevice": {
+      "count": 334,
+      "constant": "kVtableSlotsIOHIDDevice",
+      "methods": {
+        "kSlotHidNewTransportString": [275, "__ZNK11IOHIDDevice18newTransportStringEv"],
+        "kSlotHidNewManufacturerString": [276, "__ZNK11IOHIDDevice21newManufacturerStringEv"],
+        "kSlotHidNewProductString": [277, "__ZNK11IOHIDDevice16newProductStringEv"],
+        "kSlotHidNewVendorIDNumber": [278, "__ZNK11IOHIDDevice17newVendorIDNumberEv"],
+        "kSlotHidNewProductIDNumber": [279, "__ZNK11IOHIDDevice18newProductIDNumberEv"],
+        "kSlotHidNewPrimaryUsageNumber": [282, "__ZNK11IOHIDDevice21newPrimaryUsageNumberEv"],
+        "kSlotHidNewPrimaryUsagePageNumber": [283, "__ZNK11IOHIDDevice25newPrimaryUsagePageNumberEv"],
+        "kSlotHidNewReportDescriptor": [284, "___cxa_pure_virtual"]
+      }
+    },
+    "__ZTV19IOMobileFramebuffer": {
+      "count": 379,
+      "constant": "kVtableSlotsIOMobileFramebuffer"
+    },
+    "__ZTV25IOMobileFramebufferLegacy": {
+      "count": 483,
+      "constant": "kVtableSlotsIOMobileFramebufferLegacy",
+      "methods": {
+        "kSlotMfbGetFramebufferId": [281, "__ZN25IOMobileFramebufferLegacy18get_framebuffer_idEv"],
+        "kSlotMfbDisplayWidth": [363, "__ZNK25IOMobileFramebufferLegacy13display_widthEv"],
+        "kSlotMfbDisplayHeight": [364, "__ZNK25IOMobileFramebufferLegacy14display_heightEv"],
+        "kSlotMfbGetDisplaySize": [365, "__ZNK25IOMobileFramebufferLegacy16get_display_sizeEPjS0_"]
+      }
+    },
+    "__ZTV23IORS232SerialStreamSync": {
+      "count": 301,
+      "constant": "kVtableSlotsIORS232SerialStreamSync",
+      "methods": {
+        "kSlotSerAttach": [212, "__ZN18IOSerialStreamSync6attachEP9IOService"],
+        "kSlotSerAcquirePort": [272, "__ZN18IOSerialStreamSync11acquirePortEb"],
+        "kSlotSerReleasePort": [273, "__ZN18IOSerialStreamSync11releasePortEv"],
+        "kSlotSerSetState": [274, "__ZN18IOSerialStreamSync8setStateEjj"],
+        "kSlotSerGetState": [275, "__ZN18IOSerialStreamSync8getStateEv"],
+        "kSlotSerWatchState": [276, "__ZN18IOSerialStreamSync10watchStateEPjj"],
+        "kSlotSerNextEvent": [277, "__ZN18IOSerialStreamSync9nextEventEv"],
+        "kSlotSerExecuteEvent": [278, "__ZN18IOSerialStreamSync12executeEventEjj"],
+        "kSlotSerRequestEvent": [279, "__ZN18IOSerialStreamSync12requestEventEjPj"],
+        "kSlotSerEnqueueEvent": [280, "__ZN18IOSerialStreamSync12enqueueEventEjjb"],
+        "kSlotSerDequeueEvent": [281, "__ZN18IOSerialStreamSync12dequeueEventEPjS0_b"],
+        "kSlotSerEnqueueData": [282, "__ZN18IOSerialStreamSync11enqueueDataEPhjPjb"],
+        "kSlotSerDequeueData": [283, "__ZN18IOSerialStreamSync11dequeueDataEPhjPjj"]
+      }
+    },
+    "__ZTV5IORTC": {
+      "count": 288,
+      "constant": "kVtableSlotsIORTC",
+      "methods": {
+        "kSlotRtcGetUTCTimeOfDay": [274, "__ZN5IORTC15getUTCTimeOfDayEPmPj"],
+        "kSlotRtcSetUTCTimeOfDay": [275, "__ZN5IORTC15setUTCTimeOfDayEmj"]
+      }
+    },
+    "__ZTV9IOService": {
+      "count": 272,
+      "constant": "kVtableSlotsIOService",
+      "methods": {
+        "kSlotGetMetaClass": [7, "__ZNK9IOService12getMetaClassEv"],
+        "kSlotFree": [22, "__ZN9IOService4freeEv"],
+        "kSlotConfigureReport": [137, "__ZN9IOService15configureReportEP19IOReportChannelListjPvS2_"],
+        "kSlotUpdateReport": [138, "__ZN9IOService12updateReportEP19IOReportChannelListjPvS2_"],
+        "kSlotStart": [190, "__ZN9IOService5startEPS_"],
+        "kSlotStop": [191, "__ZN9IOService4stopEPS_"],
+        "kSlotMatchPropertyTableScore": [205, "__ZN9IOService18matchPropertyTableEP12OSDictionaryPi"],
+        "kSlotMatchPropertyTable": [206, "__ZN9IOService18matchPropertyTableEP12OSDictionary"],
+        "kSlotNewUserClient5": [244, "__ZN9IOService13newUserClientEP4taskPvjP12OSDictionaryPP12IOUserClient"],
+        "kSlotNewUserClient4": [245, "__ZN9IOService13newUserClientEP4taskPvjPP12IOUserClient"]
+      }
+    },
+    "__ZTV12IOUserClient": {
+      "count": 306,
+      "constant": "kVtableSlotsIOUserClient",
+      "methods": {
+        "kSlotUCExternalMethod": [272, "__ZN12IOUserClient14externalMethodEjP25IOExternalMethodArgumentsP24IOExternalMethodDispatchP8OSObjectPv"],
+        "kSlotUCInitWithTask4": [290, "__ZN12IOUserClient12initWithTaskEP4taskPvjP12OSDictionary"],
+        "kSlotUCClientClose": [292, "__ZN12IOUserClient11clientCloseEv"],
+        "kSlotUCRegisterNotificationPort": [295, "__ZN12IOUserClient24registerNotificationPortEP8ipc_portjj"],
+        "kSlotUCClientMemoryForType": [298, "__ZN12IOUserClient19clientMemoryForTypeEjPjPP18IOMemoryDescriptor"]
+      }
+    },
+    "__ZTV11OSMetaClass": {
+      "count": 30,
+      "constant": "kVtableSlotsOSMetaClass",
+      "methods": {
+        "kSlotMetaClassAlloc": [21, "___cxa_pure_virtual"]
+      }
+    }
+  }
+}
