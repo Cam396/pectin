@@ -27,13 +27,15 @@ The hardware pointer crossed between displays and stayed aligned through scaling
 
 Fast window movement can stutter even at high HDMI refresh rates. The desktop can also be busy for several minutes after startup, and opening an app for the first time can pause while Metal compiles shaders.
 
+On the 8 GB Pi 5 at 1920 × 1080 and 120 Hz, dragging one Finder window over another produced about **18 confirmed primary buffer changes per second**. The two 12-second trials recorded 182 and 183 changes in the roughly ten seconds of each drag covered by complete counter intervals. Two buffers can contain identical pixels, so this measures buffer changes rather than unique images.
+
 ## Graphics and media
 
 | Feature | Hardware result | Limit |
 | --- | --- | --- |
 | Metal | The Pi 5 and CM5 rendered all nine fixed test scenes. Compute results matched the CPU reference across 5,120 values. | Supported features vary by app. The driver reports a subset of Metal capabilities. |
 | Safari | JavaScript ran and Canvas returned all 11 expected gray levels. | The test covers pixel accuracy on a local page. Browser speed was not measured. |
-| HEVC | Two 1080p60 samples dropped 64 and 67 frames respectively out of 1,122 frames each. | The [hardware decoder](../drivers/video/hevc_engine.cpp) requires the 8 GB Pi 5 revision `d04170`. Hardware decoding is unavailable on the CM5 and 500+. |
+| HEVC | Two warm 1080p60 runs dropped 129 of 1,126 frames and 124 of 1,122 frames at the 20.2-second sample. The first launch stalled, advancing only 3.7 seconds in 23.3 seconds. | The [hardware decoder](../drivers/video/hevc_engine.cpp) requires the 8 GB Pi 5 revision `d04170`. Hardware decoding is unavailable on the CM5 and 500+. |
 | HDMI audio | Stereo output at 48 kHz has worked on the Pi 5. | The audio device can be missing after startup. |
 
 The Pi 5 took 481 ms and 2,458 ms to compile and draw two [offscreen test scenes](testing.md#comparing-metal-output). Repeating the draws took 0.5 ms and 2.0 ms. Both images matched the Apple silicon reference. Each timing comes from a single draw with no control over the cache state.
