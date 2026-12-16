@@ -7436,19 +7436,15 @@ rp_mark_store(const struct mfrp_pass *ps, bool ok)
    if (!out->mark) return;
    const struct mf_rt_target *rt = &ps->job.rt[0];
    const struct mf_surface *s = &rt->surf;
-   struct mfrp_damage damage = {0};
+   struct mf_rect r = {0};
    if (ok && !ps->failed && ps->njobs == 1 && ps->nrt == 1 && ps->samples == 1 &&
        ps->layers == 1 && !ps->zs_on && rt->store && rt->load == MF_LOAD_LOAD &&
        !rt->resolve.bo && s->bo && s->bo->handle == out->handle && !s->offset &&
        s->tiling == MF_TILING_RASTER && s->stride == out->pitch &&
        s->width == out->width && s->height == out->height &&
-       ps->width == out->width && ps->height == out->height) {
-      const struct mf_rect r = ps->job.store_bounds;
-      damage = (struct mfrp_damage){r.x0, r.y0, r.x1, r.y1,
-         ps->job.store_step_x ? ps->job.cover_touch : NULL,
-         ps->job.store_step_x, ps->job.store_step_y};
-   }
-   out->mark(out->sid, out->width, out->height, &damage);
+       ps->width == out->width && ps->height == out->height)
+      r = ps->job.store_bounds;
+   out->mark(out->sid, out->width, out->height, r.x0, r.y0, r.x1, r.y1);
 }
 
 static void

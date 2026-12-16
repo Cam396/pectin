@@ -378,17 +378,10 @@ struct mfrp_pass;
 struct mfrp_pass *mfrp_pass_begin(const struct mfrp_pass_desc *d, char *err, size_t err_size);
 /* Optional damage sink for an entire raster surface. Called under the compiler
  * lock before submission and at completion. Empty bounds invalidate prior contents. */
-struct mfrp_damage {
-   uint32_t x0, y0, x1, y1;
-   /* Optional row-major bitset of up to 255 supertiles across the whole
-    * frame. Valid only during mark. Ignore bits outside the bounds. */
-   const uint32_t *mask;
-   uint32_t step_x, step_y;
-};
 struct mfrp_output {
    uint32_t sid, handle, width, height, pitch;
    void (*mark)(uint32_t sid, uint32_t width, uint32_t height,
-                const struct mfrp_damage *damage);
+                uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
 };
 void mfrp_track_output(struct mfrp_pass *pass, struct mfrp_output output);
 

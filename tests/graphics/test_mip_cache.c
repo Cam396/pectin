@@ -132,12 +132,11 @@ static void readers(void)
 }
 
 static unsigned marks[8], invalid;
-static void mark(uint32_t sid, uint32_t w, uint32_t h, const struct mfrp_damage *d)
+static void mark(uint32_t sid, uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint32_t x1, uint32_t y1)
 {
    CHECK(sid && sid < 8 && w == 64 && h == 32);
-   CHECK(!d->mask);
-   if (!d->x1 && !d->y1) invalid++;
-   else CHECK(d->x0 == 3 && d->y0 == 4 && d->x1 == 31 && d->y1 == 17);
+   if (!x1 && !y1) invalid++;
+   else CHECK(x == 3 && y == 4 && x1 == 31 && y1 == 17);
    marks[sid]++;
 }
 
@@ -223,17 +222,6 @@ static const void *unmapped(void *ctx, uint32_t handle, uint32_t va, size_t *siz
    return NULL;
 }
 
-static unsigned sparse_marks;
-static void check_store(uint32_t sid, uint32_t w, uint32_t h, const struct mfrp_damage *d)
-{
-   CHECK(sid == 1 && w == 1920 && h == 1080);
-   CHECK(!d->x0 && !d->y0 && d->x1 == w && d->y1 == h);
-   CHECK(d->step_x == 128 && d->step_y == 64 && d->mask);
-   CHECK(d->mask[0] == 1 && d->mask[7] == (1u << 30));
-   for (unsigned i = 1; i < 7; ++i) CHECK(!d->mask[i]);
-   ++sparse_marks;
-}
-
 /* Exercise the uploaded geometry lookup and the actual RCL together. */
 static void separated_triangles(void)
 {
@@ -247,10 +235,10 @@ static void separated_triangles(void)
    struct mf_bo mb = {.map = matrix, .size = sizeof matrix};
    struct mf_bo ib = {.map = indices, .size = sizeof indices};
    const unsigned w = 1920, h = 1080;
-   struct mf_bo *dst = mf_bo_create(&g_dev, w*h*8, "coverage");
+   struct mf_bo *dst = mf_bo_create(&g_dev, w*h*4, "coverage");
    CHECK(dst);
    struct mf_rt_target rt = {.load = MF_LOAD_LOAD, .store = true};
-   mf_surface_init_raster(&rt.surf, dst, 0, w, h, w*8, MF_FORMAT_RGBA16F);
+   mf_surface_init_raster(&rt.surf, dst, 0, w, h, w*4, fmt);
    enum { LIST, TWO, UNKNOWN, SHORT, BAD_W, STRIP, CLEAR, CLIPPED, MIXED, FULL };
    for (unsigned mode = LIST; mode <= FULL; ++mode) {
       struct mfrp_pass *p = calloc(1, sizeof(*p));
@@ -285,25 +273,16 @@ static void separated_triangles(void)
       CHECK(mf_job_end(j, &cmd));
       if (mode == LIST || mode == TWO || mode == MIXED) {
          CHECK(j->perf_st_emit == (mode == MIXED ? 3 : 2));
-         CHECK(j->store_step_x == 128 && j->store_step_y == 64);
          CHECK(!j->store_bounds.x0 && !j->store_bounds.y0);
          CHECK(j->store_bounds.x1 == w && j->store_bounds.y1 == h);
-         if (mode != MIXED) {
-            p->rts[0] = rt;
-            mfrp_track_output(p, (struct mfrp_output){1, dst->handle, w, h, w*8, check_store});
-            rp_mark_store(p, true);
-         }
       } else if (mode == CLIPPED) {
          CHECK(j->perf_st_emit == 1);
-         CHECK(!j->store_step_x && !j->store_step_y);
       } else {
-         CHECK(!j->store_step_x && !j->store_step_y);
          CHECK(j->perf_st_emit == j->perf_st_grid);
       }
       mf_job_destroy(j);
       free(p);
    }
-   CHECK(sparse_marks == 2);
    mf_bo_destroy(&g_dev, dst);
    puts("PASS disjoint triangle coverage and conservative render lists");
 }

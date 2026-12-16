@@ -46,35 +46,16 @@ static void rv_sd_record(RvStageDamage *s, unsigned x0, unsigned y0, unsigned x1
         s->row[r] |= mask;
 }
 
-/* Use one lock for the entire store. A conversion can consume the record
- * between submission and completion, but never partway through a mask. */
+/* Receives the tiles actually stored by a render job, including edge tiles. */
 static void rv_sd_region(uint32_t sid, uint32_t w, uint32_t h,
-                         const struct mfrp_damage *d) {
+                         uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
     os_unfair_lock_lock(&gRvSdLock);
     RvStageDamage *s = rv_sd_find(sid);
     if (s && s->valid) {
-        const unsigned dx = d->step_x, dy = d->step_y;
-        if (s->w != w || s->h != h || d->x0 >= d->x1 || d->y0 >= d->y1 || d->x1 > w || d->y1 > h) {
+        if (s->w != w || s->h != h || x0 >= x1 || y0 >= y1 || x1 > w || y1 > h)
             s->valid = 0;
-        } else if (!d->mask) {
-            rv_sd_record(s, d->x0, d->y0, d->x1, d->y1);
-        } else if (!dx || !dy || d->x0 % dx || d->y0 % dy ||
-                   (1 + (w - 1) / dx) * (1 + (h - 1) / dy) > 255) {
-            s->valid = 0;
-        } else {
-            const unsigned cols = 1 + (w - 1) / dx;
-            int marked = 0;
-            for (unsigned y = d->y0; y < d->y1; y += dy) {
-                unsigned bit = y / dy * cols + d->x0 / dx;
-                for (unsigned x = d->x0; x < d->x1; x += dx, ++bit) {
-                    if (!(d->mask[bit / 32] & (1u << (bit % 32)))) continue;
-                    rv_sd_record(s, x, y, x + dx < d->x1 ? x + dx : d->x1,
-                                 y + dy < d->y1 ? y + dy : d->y1);
-                    marked = 1;
-                }
-            }
-            if (!marked) s->valid = 0;
-        }
+        else
+            rv_sd_record(s, x0, y0, x1, y1);
     }
     os_unfair_lock_unlock(&gRvSdLock);
 }
