@@ -434,8 +434,8 @@ void describe_gpu(IOService *svc, const v3d::DeviceInfo &gpu) noexcept {
     kpi_IORegistryEntry_setPropStr(svc, "IOClass", "PectinV3DAccelerator");
     kpi_IORegistryEntry_setPropStr(svc, "IOMatchCategory", "IOAccelerator");
     kpi_IORegistryEntry_setPropStr(svc, "IOUserClientClass", "IOAccelV3DUserClient");
-    kpi_IORegistryEntry_setPropStr(svc, "MetalPluginName", PECTIN_METAL_NAME);
-    kpi_IORegistryEntry_setPropStr(svc, "MetalPluginClassName", PECTIN_METAL_CLASS);
+    kpi_IORegistryEntry_setPropStr(svc, "MetalPluginName", "PectinMetal");
+    kpi_IORegistryEntry_setPropStr(svc, "MetalPluginClassName", "PectinV3DDevice");
     /* No IOGLBundleName / IOGLESBundleName: OpenGL's gfxInitializeLibrary loads the bundle a
      * service names, and Apple's GL-on-Metal renderers only run on AMD, NVIDIA, Intel or Apple
      * GPUs of family Apple5 or later (AppleMetalOpenGLRenderer GLDDeviceRec::initWithDisplayMask

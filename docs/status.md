@@ -1,6 +1,6 @@
 # Hardware results and limitations
 
-Hardware tests through 16 December 2026 used **macOS 27.2.1 (26B131)**. All three boards reached Finder with the `compat` Metal plug-in. The 500+ also reached the desktop with the default `PectinMetal` plug-in. Results refer to the Pi 5 unless otherwise indicated.
+All three boards reached the desktop with hardware acceleration on **macOS 27.2.1 (26B131)**. These results cover tests through 16 December 2026 and refer to the Pi 5 unless otherwise indicated.
 
 ## Tested configurations
 
@@ -40,7 +40,7 @@ On the 8 GB Pi 5 at 1920 × 1080 and 120 Hz, dragging one Finder window over ano
 | HEVC | Two warm 1080p60 runs dropped 129 of 1,126 frames and 124 of 1,122 frames at the 20.2-second sample. The first launch stalled, advancing only 3.7 seconds in 23.3 seconds. | The [hardware decoder](../drivers/video/hevc_engine.cpp) requires the 8 GB Pi 5 revision `d04170`. Hardware decoding is unavailable on the CM5 and 500+. |
 | HDMI audio | Stereo output at 48 kHz has worked on the Pi 5. | The audio device can be missing after startup. |
 
-The Pi 5 took 481 ms and 2,458 ms to compile and draw two [offscreen test scenes](testing.md#comparing-metal-output). Repeating the draws took 0.5 ms and 2.0 ms. Both images matched the Apple silicon reference. Each timing comes from a single draw with no control over the cache state.
+The Pi 5 took 481 ms and 2,458 ms to compile and draw two [offscreen test scenes](../tests/pi/pressure.m). Repeating the draws took 0.5 ms and 2.0 ms. Both images matched the Apple silicon reference. Each timing comes from a single draw with no control over the cache state.
 
 ## Networking and peripherals
 
@@ -51,7 +51,7 @@ The Pi 5 took 481 ms and 2,458 ms to compile and draw two [offscreen test scenes
 
 ## Compute Module 5 with NVMe
 
-The CM5 booted from a SanDisk SSD Plus 250 GB A3N on the CM5 IO Board. NVMe controllers must accept 4 KiB memory pages. System Information reported S.M.A.R.T. status as Verified. Stats 3.1.4 displayed temperature, health and lifetime counters. [Check another NVMe drive](testing.md#nvme-health).
+The CM5 booted from a SanDisk SSD Plus 250 GB A3N on the CM5 IO Board. NVMe controllers must accept 4 KiB memory pages. System Information reported S.M.A.R.T. status as Verified. Stats 3.1.4 displayed temperature, health and lifetime counters. See the [NVMe health check](../tests/pi/nvme_smart.c).
 
 The USB SanDisk Extreme Pro DDE1 reported S.M.A.R.T. as unsupported on both a Pi 5 and a Mac. The two tests used different units. NVMe health reporting does not imply USB passthrough.
 
@@ -78,4 +78,4 @@ A superscript ¹ in the [README](../README.md) refers to the results below.
 | Pi 5, microSD | Inserting a card mounted its volumes read-only |
 | CM5, storage | USB startup and APFS TRIM on NVMe |
 
-[Build the runtime](runtime.md) · [Run the checks](testing.md)
+[Build the runtime](runtime.md)

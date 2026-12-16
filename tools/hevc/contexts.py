@@ -1,7 +1,7 @@
 """Generate the BCM2712 CABAC initialization rows from HM-16.22.
 
 Pass the unmodified ContextTables.h from the reference software. See
-ACKNOWLEDGMENTS.md for its license and the regeneration command.
+ACKNOWLEDGMENTS.md for its source and license.
 """
 import hashlib
 from pathlib import Path

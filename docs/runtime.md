@@ -8,7 +8,7 @@ For a new drive, use the [guided installer](../tools/prepare/README.md). It sele
 
 ## Local prerequisites
 
-- Xcode with the macOS SDK and command-line tools, Python 3, Git, Meson, Ninja and the device tree compiler (`dtc`).
+- Xcode with the macOS SDK and command-line tools, Python 3.10 or later (`python3 --version`), Git, Meson, Ninja and the device tree compiler (`dtc`).
 - Homebrew LLVM and LLD under `/opt/homebrew`, GNU Make as `gmake` and the `aarch64-elf-` GCC and binutils tools.
 - Paths without spaces for both the repository and the input directory.
 
@@ -39,22 +39,19 @@ All manual builds require these files in `firmware/`.
 
 The builder copies additional `bcm2712*.dtb` files from that directory. The [manifest generator](../tests/runtime.py) also requires `bcm2712-rpi-500.dtb` for the 500 series and the universal installer. See [tested configurations](status.md#tested-configurations) for the device trees used in hardware tests.
 
-## Choose a board and graphics profile
+## Choose a board
 
-| Board setting | Firmware configuration | Root selection relative to the input directory |
-| --- | --- | --- |
-| `BOARD=pi5-usb` (default) | [Pi 5 with USB storage](../config/pi5-usb.txt) | `cmdline.txt` |
-| `BOARD=pi500` | [Raspberry Pi 500 / 500+](../config/pi500.txt) | `pi500/cmdline.txt` |
-| `BOARD=cm5-nvme` | [CM5 IO Board with PCIe NVMe](../config/cm5-nvme.txt) | `cm5-nvme/cmdline.txt` |
-
-Use the partition UUID for the target macOS installation. Disk numbers can change when more drives are connected. The CM5 profile enables PCIe and requires an NVMe controller that accepts 4 KiB memory pages.
-
-| Graphics setting | Pi 5 output | CM5 output | 500 series output |
+| Board setting | Firmware configuration | Root selection under `PECTIN_INPUTS` | Output |
 | --- | --- | --- | --- |
-| `PROFILE=pectin` (default) | `build/output/` | `build/cm5-nvme/output/` | `build/pi500/output/` |
-| `PROFILE=compat` | `build/compat/` | `build/cm5-nvme/compat/` | `build/pi500/compat/` |
+| `BOARD=pi5-usb` (default) | [Pi 5 with USB storage](../config/pi5-usb.txt) | `cmdline.txt` | `build/output/` |
+| `BOARD=pi500` | [Raspberry Pi 500 / 500+](../config/pi500.txt) | `pi500/cmdline.txt` | `build/pi500/output/` |
+| `BOARD=cm5-nvme` | [CM5 IO Board with PCIe NVMe](../config/cm5-nvme.txt) | `cm5-nvme/cmdline.txt` | `build/cm5-nvme/output/` |
 
-The default profile builds `PectinMetal.bundle`. Use `compat` for installations that use the earlier plug-in identity. The [hardware results](status.md) use that compatibility profile. Build one configuration at a time because they share compiler intermediates.
+For an existing installation, copy its `BOOT/cmdline.txt` to the input path above. The line `root=PARTUUID=<UUID>` identifies the macOS partition by its GPT partition UUID. Keep this value when updating the same drive. Disk numbers can change.
+
+The CM5 profile enables PCIe and requires an NVMe controller that accepts 4 KiB memory pages.
+
+All boards use `PectinMetal.bundle`. Build one board at a time because the builds share compiler intermediates.
 
 ## Build and verify
 
@@ -65,14 +62,14 @@ make
 make test
 ```
 
-For a CM5 using the compatibility plug-in, use the same settings on every invocation.
+Use the same `BOARD` setting for every command. This example builds and tests the CM5 NVMe runtime on the Mac.
 
 ```sh
-make BOARD=cm5-nvme PROFILE=compat
-make BOARD=cm5-nvme PROFILE=compat test
+make BOARD=cm5-nvme
+make BOARD=cm5-nvme test
 ```
 
-Both `make` and `make test` verify the board configuration, root selection, Apple platform identity, bundle signature and kernel signature records for both architectures. They also compare the [bundled notices](#runtime-distribution) with the source files and regenerate `SHA256SUMS`. To repeat these checks without rebuilding, run `make verify` with the same board and profile settings.
+Both `make` and `make test` compare the board configuration and `cmdline.txt` with the build inputs. They also check the Apple platform identity, bundle signature, kernel signature records for both architectures and [bundled notices](#runtime-distribution), then regenerate `SHA256SUMS`. Run `make verify` with the same settings to repeat these checks without rebuilding.
 
 To check the files against an **existing** manifest before regenerating it, run this from the repository root for the default Pi 5 output. Substitute the corresponding output directory for another configuration.
 
@@ -86,7 +83,7 @@ To check the files against an **existing** manifest before regenerating it, run 
 | `Library/GPUBundles/` | `/Library/GPUBundles/` on the macOS Data volume |
 | `SHA256SUMS` | Keep with the build for checking installed files |
 
-**Update the kernel and signed plug-in together, including for `compat`.** Both must agree on the GPU and display service names. Rebuilding or signing the plug-in can also change the hashes the kernel expects. A random boot seed makes kernel images differ between builds. Compare a deployed file with its own build manifest.
+**Update the kernel and signed `PectinMetal.bundle` together.** The kernel expects the plug-in name, class and signature hashes from the same build. Renaming an older bundle won’t work. A random boot seed makes kernel images differ between builds. Compare a deployed file with its own build manifest.
 
 The [compatibility rules](../kernel/translation/compatibility_26b131.py) adapt Apple’s release-specific image for the BCM2712. See [acknowledgments](../ACKNOWLEDGMENTS.md) for the kernel and driver foundations. Keep AMFI signature enforcement enabled. The [image builder](../kernel/image.py) rejects overrides. An adapted kernel cannot provide the same security guarantees as an Apple hardware installation.
 
@@ -94,7 +91,7 @@ The [compatibility rules](../kernel/translation/compatibility_26b131.py) adapt A
 
 The [MIT license](../LICENSE) covers original pectin code and documentation. A built kernel incorporates Apple software and device firmware supplied separately. The board’s device trees also have their own licensing terms.
 
-- **macOS.** [Section 2.J of Apple’s macOS agreement](https://www.apple.com/legal/sla/docs/macOSGoldenGate.pdf#page=5) prohibits installing, using or running macOS on non-Apple computers and enabling others to do so.
+- **macOS.** See [Section 2.J of Apple’s macOS agreement](https://www.apple.com/legal/sla/docs/macOSGoldenGate.pdf#page=5) for hardware restrictions.
 - **Firmware.** The [Cypress terms](../third_party/licenses/cypress.txt) limit binary distribution to use with Cypress integrated circuits. The [Bluetooth package](https://github.com/RPi-Distro/bluez-firmware/blob/6851250bf9d51ff50e3c5b2cf2111e2419d4335b/debian/copyright#L6-L12) describes permission to distribute firmware with BlueZ. That permission does not establish a right to redistribute the Bluetooth firmware in a pectin image.
 - **HEVC.** The [HM reference license](../third_party/licenses/hm.txt) grants no patent rights.
 
@@ -108,7 +105,7 @@ Preserve the working kernel, matching plug-in, configuration and manifest until 
 
 On the tested Pi 5 and CM5 drives, `BOOT` is a FAT32 EFI System Partition. The Pi firmware reads it directly. macOS normally leaves it unmounted, so it can be absent from Finder.
 
-On the board, use [pectin-boot](../tools/storage/boot/README.md) to identify the physical drive and partition. Listing and status work without setup. Mount with administrator authorization or use the tool’s optional setup. With multiple drives, confirm the identifiers and use the same selector for each operation. Copy files only to the verified mount point.
+On the board, use [pectin-boot](../tools/storage/boot/README.md) to identify the physical drive and partition. Use the same selector for each operation and copy files only to the reported mount point.
 
 ### Restarting a test board
 
@@ -116,7 +113,7 @@ On the board, use [pectin-boot](../tools/storage/boot/README.md) to identify the
 2. Unmount `BOOT` after verification. If you have made no changes and it is already unmounted, leave it that way.
 3. **Confirm the correct partition is unmounted immediately before restarting.** If the volume is busy, close open files and leave its directory before retrying. Do not restart after a failed unmount.
 
-After startup, check that Finder loads, the intended system disk is active and the expected graphics driver is in use. See [testing the runtime](testing.md) for targeted checks.
+After startup, check that Finder loads, the intended system disk is active and the expected graphics driver is in use.
 
 ## Common build problems
 
@@ -124,7 +121,7 @@ After startup, check that Finder loads, the intended system disk is active and t
 | --- | --- |
 | Missing root selection | Confirm `PECTIN_INPUTS`, the board setting and the corresponding nonempty `cmdline.txt`. |
 | Kernel or archive rejected | Confirm the macOS build and original archive versions. The build checks their identities before proceeding. |
-| Signature or plug-in mismatch | Verify the same board and profile you built. Rebuild the pair if either component changed. |
+| Signature or plug-in mismatch | Verify with the same `BOARD` setting you built. Rebuild the pair if either component changed. |
 | Unexpected hardware name | `VirtualMac2,1` is the macOS model identifier. System Information also shows the Raspberry Pi product name. A model change can reset the [computer name](https://support.apple.com/guide/mac-help/mchlp2322/mac) and network preferences. |
 
-[Test the runtime](testing.md) · [Hardware results](status.md) · [40-pin header](header.md) · [Cooling and monitoring](cooling.md)
+[Hardware results](status.md) · [40-pin header](header.md) · [Cooling and monitoring](cooling.md)

@@ -4,8 +4,6 @@
 
 pectin is experimental. The hardware results below cover **macOS 27.2.1 (26B131)**.
 
-**macOS licensing.** [Section 2.J of Apple’s macOS license](https://www.apple.com/legal/sla/docs/macOSGoldenGate.pdf#page=5) prohibits running macOS on non-Apple computers or enabling others to do so. The [MIT license](LICENSE) for pectin grants no rights to macOS.
-
 ## Tested boards
 
 | Board | Tested memory | Boot drive |
@@ -62,7 +60,7 @@ These results apply to the Pi 5 unless a row names another board.
 
 For a fresh installation, run `./pectin-prepare` on an Apple silicon Mac with a spare external drive or SD card. Read the [guided installer instructions](tools/prepare/README.md) first. The direct-boot layout is experimental. The Mac prepares the volumes before writing the drive.
 
-For an existing installation, follow the [runtime build guide](docs/runtime.md). The original desktop tests used the `compat` graphics profile. The 500+ NVMe test used the default `PectinMetal` plug-in.
+For an existing installation, follow the [runtime build guide](docs/runtime.md).
 
 [40-pin header and pinout](docs/header.md) · [Cooling and fan control](docs/cooling.md) · [Developer tools](tools/README.md) · [Acknowledgments](ACKNOWLEDGMENTS.md)
 

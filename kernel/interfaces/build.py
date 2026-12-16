@@ -341,15 +341,11 @@ def main() -> None:
                 if unit.name in units:
                     raise ValueError(f"Duplicate compilation unit {unit.name}")
                 units[unit.name] = unit
-    plugin = os.environ["PECTIN_PLUGIN"]
     diagnostics = os.environ.get("PECTIN_EL2_DIAGNOSTICS", "0")
     if diagnostics not in ("0", "1"):
         raise ValueError("PECTIN_EL2_DIAGNOSTICS must be 0 or 1")
-    principal = "RavynV3DMTLDevice" if os.environ.get("PECTIN_PROFILE") == "compat" else "PectinV3DDevice"
     cflags = [
         "clang++",
-        f'-DPECTIN_METAL_CLASS="{principal}"',
-        f'-DPECTIN_METAL_NAME="{plugin}"',
         f"-DPECTIN_EL2_DIAGNOSTICS={diagnostics}",
         "--target=aarch64-none-elf",
         "-std=c++20",

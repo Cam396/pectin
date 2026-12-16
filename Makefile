@@ -1,4 +1,7 @@
-PROFILE ?= pectin
+ifneq ($(origin PROFILE),undefined)
+$(error PROFILE has been removed. Omit it to build PectinMetal)
+endif
+
 export PECTIN_GRAPHICS_DIAGNOSTICS ?= 0
 ifneq ($(PECTIN_GRAPHICS_DIAGNOSTICS),0)
 ifneq ($(PECTIN_GRAPHICS_DIAGNOSTICS),1)
@@ -6,7 +9,6 @@ $(error PECTIN_GRAPHICS_DIAGNOSTICS must be 0 or 1)
 endif
 endif
 export PECTIN_INPUTS ?= $(CURDIR)/inputs
-export PECTIN_PROFILE := $(PROFILE)
 ifeq ($(PECTIN_SETUP),1)
 # The installer assigns the actual disk UUID when it assembles each drive.
 export PECTIN_BOARD := universal
@@ -24,17 +26,9 @@ else
 $(error BOARD must be pi5-usb, pi500 or cm5-nvme)
 endif
 endif
-ifeq ($(PROFILE),compat)
-export PECTIN_OUTPUT := $(OUTPUT_BASE)/compat
-PLUGIN := RavynV3DMetal
-else ifeq ($(PROFILE),pectin)
 export PECTIN_OUTPUT := $(OUTPUT_BASE)/output
-PLUGIN := PectinMetal
-else
-$(error PROFILE must be pectin or compat)
-endif
 
-BUNDLE := $(PECTIN_OUTPUT)/Library/GPUBundles/$(PLUGIN).bundle
+BUNDLE := $(PECTIN_OUTPUT)/Library/GPUBundles/PectinMetal.bundle
 .PHONY: all runtime graphics mesa timebase verify test test-drivers test-metal test-wifi
 all: runtime
 runtime: check-board graphics timebase
@@ -104,7 +98,7 @@ test-slice:
 	build/tests/metal/test-slice
 
 test-metal: test-slice
-	bash tests/metal.sh "$(BUNDLE)/Contents/MacOS/$(PLUGIN)"
+	bash tests/metal.sh "$(BUNDLE)/Contents/MacOS/PectinMetal"
 
 .PHONY: test-cpu
 test-cpu:

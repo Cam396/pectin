@@ -15,7 +15,7 @@ The stock curve has four steps. The fan slows down at a lower temperature than t
 | 67.5 °C | 62.5 °C | 175 | 69% |
 | 75 °C | 70 °C | 250 | 98% |
 
-Below all active steps the fan can stop. Neither supplied board profile overrides this curve. For custom curves, the [firmware settings](https://github.com/raspberrypi/firmware/blob/master/boot/overlays/README) use millidegrees Celsius for `fan_tempN` and `fan_tempN_hyst` and levels from 0 to 255 for `fan_tempN_speed`. Steps are numbered 0–3. Keep temperatures and levels in ascending order.
+The supplied board profiles leave the firmware curve unchanged. For custom curves, the [firmware settings](https://github.com/raspberrypi/firmware/blob/master/boot/overlays/README) use millidegrees Celsius for `fan_tempN` and `fan_tempN_hyst` and levels from 0 to 255 for `fan_tempN_speed`. Steps are numbered 0–3. Keep temperatures and levels in ascending order.
 
 ## Monitoring and manual boosts
 
@@ -40,14 +40,14 @@ One privileged application at a time can request an RPM within that range. The a
 
 ### Monitoring apps
 
-The [SMC interface](../drivers/sensors/smc_pi5.cpp) provides the following keys. The connector supplies no rated RPM limits. Apps that require a fixed minimum or maximum may omit the fan slider.
+The [SMC interface](../drivers/sensors/smc_keys.hpp) exposes fan keys as readings and controls become available. The connector supplies no rated RPM limits. Apps that require a fixed minimum or maximum may omit the fan slider.
 
 | Key | Format | Meaning |
 | --- | --- | --- |
 | `FNum` | `ui8` | Number of managed fans, zero or one |
-| `F0Ac` | `flt` | Measured RPM when available |
-| `F0md` | `ui8` | 0 for automatic, 1 for manual |
-| `F0Tg` | `flt` | Requested RPM, zero if no request is active |
+| `F0Ac` | `flt` | Measured RPM. Present only with a valid tachometer reading. |
+| `F0md` | `ui8` | 0 for automatic, 1 for manual. Read-only until manual control is available. |
+| `F0Tg` | `flt` | Requested RPM, or zero when idle. Present when manual control is available or active. |
 
 Key names are case-sensitive. RPM values use four-byte little-endian floats. A client must select manual mode and request its target on the same connection.
 

@@ -26,14 +26,13 @@ if installer:
         raise SystemExit("Installer runtime must be independent of the destination")
 elif (boot / "cmdline.txt").read_bytes() != Path(os.environ["PECTIN_CMDLINE"]).read_bytes():
     raise SystemExit(f"Incorrect root partition selection for {board}")
-compat = os.environ["PECTIN_PROFILE"] == "compat"
-plugin = "RavynV3DMetal" if compat else "PectinMetal"
-identifier = "com.ravynos.RavynV3DMetal" if compat else "io.github.cosmo.pectin.driver.Metal"
+plugin = "PectinMetal"
+identifier = "io.github.cosmo.pectin.driver.Metal"
+principal = "PectinV3DDevice"
 bundle = root / "Library/GPUBundles" / (plugin + ".bundle")
 subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", bundle], check=True)
 verify_notices(bundle)
 info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
-principal = "RavynV3DMTLDevice" if compat else "PectinV3DDevice"
 if info["NSPrincipalClass"] != principal:
     raise SystemExit("Incorrect principal class")
 if info["CFBundleExecutable"] != plugin or info["CFBundleIdentifier"] != identifier:

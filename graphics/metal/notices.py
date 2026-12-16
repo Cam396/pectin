@@ -1,4 +1,4 @@
-"""Notices travel with the signed plug-in in both runtime profiles and setup."""
+"""Notices travel with the signed Metal plug-in in manual and installer builds."""
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]

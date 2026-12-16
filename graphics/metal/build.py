@@ -11,10 +11,9 @@ PROJECT = Path(__file__).resolve().parents[2]
 SRC_M = Path(__file__).with_name("device.m")
 GRAPHICS = PROJECT / "graphics"
 OUT = PROJECT / "build/graphics/out"
-LEGACY = os.environ.get("PECTIN_PROFILE", "pectin") == "compat"
-NAME = "RavynV3DMetal" if LEGACY else "PectinMetal"
-PRINCIPAL = "RavynV3DMTLDevice" if LEGACY else "PectinV3DDevice"
-IDENTIFIER = "com.ravynos.RavynV3DMetal" if LEGACY else "io.github.cosmo.pectin.driver.Metal"
+NAME = "PectinMetal"
+PRINCIPAL = "PectinV3DDevice"
+IDENTIFIER = "io.github.cosmo.pectin.driver.Metal"
 SCRATCH = Path(os.environ["PECTIN_OUTPUT"]) / "Library/GPUBundles"
 WORK = PROJECT / "build/graphics" / NAME
 CLANG = os.environ.get("PECTIN_CLANG", "/opt/homebrew/opt/llvm/bin/clang")
@@ -235,7 +234,7 @@ size_t strlen(const char *s);
         # synthesize the class variant. Disable both to get plain objc_msgSend calls.
         "-fno-objc-msgsend-selector-stubs", "-fno-objc-msgsend-class-selector-stubs",
         "-I", str(GRAPHICS / "compositor"), "-I", str(GRAPHICS / "compiler"),
-        *([f"-DPectinV3DDevice={PRINCIPAL}"] if LEGACY else []), "-c", str(SRC_M), "-o", str(obj),
+        "-c", str(SRC_M), "-o", str(obj),
     ], check=True)
     # Compile the same surface and buffer planner as the kernel driver.
     hevc_objs = []

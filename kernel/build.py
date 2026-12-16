@@ -22,8 +22,7 @@ FIRMWARE = INPUT / "firmware"
 OUTPUT = Path(os.environ["PECTIN_OUTPUT"]).resolve()
 BOOT = OUTPUT / "BOOT"
 WORK = OUTPUT / "work"
-PLUGIN = "RavynV3DMetal" if os.environ.get("PECTIN_PROFILE") == "compat" else "PectinMetal"
-BUNDLE = OUTPUT / "Library/GPUBundles" / (PLUGIN + ".bundle")
+BUNDLE = OUTPUT / "Library/GPUBundles/PectinMetal.bundle"
 CACHES = ("022-22150-178.dmg.aea", "141-12228-174.dmg.aea",
           "141-12293-176.dmg.aea", "141-12233-179.dmg")
 
@@ -102,7 +101,7 @@ def main():
         PATH="/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:/opt/homebrew/bin:" + os.environ["PATH"],
         PECTIN_INPUTS=str(INPUT), PECTIN_DOWNLOADS_DIR=str(APPLE),
         PECTIN_PROBES_DIR=str(ROOT / "platform/device-tree"), PECTIN_WORK_DIR=str(WORK),
-        PECTIN_VERBOSE_UART="0", PECTIN_WIFI_NATIVE_RUNTIME="1", PECTIN_PLUGIN=PLUGIN,
+        PECTIN_VERBOSE_UART="0", PECTIN_WIFI_NATIVE_RUNTIME="1",
         PYTHONDONTWRITEBYTECODE="1")
     linked = prepare_kernel(source, translated, shim)
     del source
@@ -118,7 +117,7 @@ def main():
     root = [] if installer else ["--root-dev", "disk0s3"]
     run("pack.py", *common, *root,
         "--trustcaches", ",".join(map(str, caches)),
-        "--extra-bins", BUNDLE / "Contents/MacOS" / PLUGIN,
+        "--extra-bins", BUNDLE / "Contents/MacOS/PectinMetal",
         "--extra-cdhashes", ",".join(records), "--out", BOOT / "kernel_2712.img")
     shutil.copyfile(ROOT / "config" / (board + ".txt"), BOOT / "config.txt")
     if not installer:

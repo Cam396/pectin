@@ -99,7 +99,7 @@ def compile_runtime(directory, build):
     shutil.copyfile(ROOT / "tools/prepare" / (build + ".json"), inputs / "reference.json")
     log = directory / "build.log"
     with log.open("w") as stream, progress.activity("Compiling pectin"):
-        result = subprocess.run(["/usr/bin/make", "runtime", "PROFILE=pectin",
+        result = subprocess.run(["/usr/bin/make", "runtime",
                                  "OUTPUT_BASE=" + str(directory), "PECTIN_INPUTS=" + str(inputs), "PECTIN_SETUP=1"],
                                 stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode:

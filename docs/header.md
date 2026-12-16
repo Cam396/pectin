@@ -77,21 +77,4 @@ For a claimed input, call `RP1Watch` with `level = 1` to enable edge interrupts.
 | `RP1I2CTransfer` | 7-bit addresses `0x08`–`0x77`, 100 or 400 kHz as configured by firmware | Up to 256 bytes each way. A combined write and read uses a repeated start. An address NACK returns `kIOReturnNoDevice`. |
 | `RP1SPITransfer` | CE0 or CE1, modes 0–3. Honor the declared device mode and clock limit. | Equal read and write counts of 1–256 bytes. Chip select stays active throughout the transfer. The reply reports the actual clock. |
 
-## Verification
-
-Compile the [header check](../tests/pi/header_io.c) from the repository root on the build Mac.
-
-```sh
-mkdir -p build/tests
-xcrun clang -O2 tests/pi/header_io.c -framework IOKit -framework CoreFoundation -o build/tests/header-io
-```
-
-Copy `header-io` to the Pi 5. The check expects the stock pin reservations, I²C1 at 100 kHz and both SPI chip selects. Custom pin assignments can fail these checks.
-
-| Command on the Pi | Required setup | Action |
-| --- | --- | --- |
-| `./header-io` | UART0 free | Check inventory, open UART0 at 115200 baud and close it |
-| `./header-io --loopback` | Only TX connected to RX, no external sender | Send and compare 512 bytes |
-| `./header-io --empty-header` | Root access and **nothing connected to the 40-pin header**, including the loopback jumper | Drive GPIO17, read I²C address `0x44` and clock four bytes on SPI0 CE0 |
-
-The [hardware results](status.md#networking-and-peripherals) distinguish internal loopback and empty-bus tests from transfers to real peripherals.
+See [hardware results](status.md#networking-and-peripherals) for the limits of the UART, I²C and SPI tests. The UART test used internal loopback. The I²C and SPI tests ran without external peripherals.
