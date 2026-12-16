@@ -2340,9 +2340,16 @@ mf_job_end(struct mf_job *job, struct mf_submit_cl *submit)
       return false;
 
    job->store_bounds = (struct mf_rect){0};
+   job->store_step_x = job->store_step_y = 0;
    if (job->general && job->render_bbox_only && all_load && !cover && nlayers == 1 &&
        sx0 < sx1 && sy0 < sy1) {
       const uint32_t w = st_w * job->tile_w, h = st_h * job->tile_h;
+      /* Only the sparse loop consulted cover_touch. The mandatory
+       * coordinate of a fully clipped list isn't represented by its mask. */
+      if (emitted && emitted < (sx1 - sx0) * (sy1 - sy0)) {
+         job->store_step_x = w;
+         job->store_step_y = h;
+      }
       job->store_bounds = (struct mf_rect){
          sx0 * w, sy0 * h,
          sx1 * w < job->width ? sx1 * w : job->width,

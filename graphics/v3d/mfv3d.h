@@ -436,9 +436,11 @@ struct mf_rt_target {
 struct mf_rect { int x0, y0, x1, y1; };
 
 struct mf_job {
-   /* Half-open pixel extent of contiguous loaded tiles stored by the RCL.
-    * Empty when callers cannot assume preservation outside a rectangle. */
+   /* Half-open pixel extent of loaded tiles stored by the RCL. Empty
+    * invalidates preservation. With nonzero steps, intersect the extent
+    * with cover_touch on the full frame's supertile grid. */
    struct mf_rect store_bounds;
+   uint32_t store_step_x, store_step_y;
    struct mf_device *dev;
    struct mf_cl bcl, rcl, indirect;
    struct mf_bo *bcl_bo, *rcl_bo, *indirect_bo, *tile_alloc, *tile_state;
