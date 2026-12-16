@@ -1,6 +1,6 @@
 # Hardware results and limitations
 
-Hardware tests through 16 December 2026 used **macOS 27.2.1 (26B131)**. All three boards reached Finder with the `compat` Metal plug-in. The default `PectinMetal` plug-in has passed host tests only. Results refer to the Pi 5 unless otherwise indicated.
+Hardware tests through 16 December 2026 used **macOS 27.2.1 (26B131)**. All three boards reached Finder with the `compat` Metal plug-in. The 500+ also reached the desktop with the default `PectinMetal` plug-in. Results refer to the Pi 5 unless otherwise indicated.
 
 ## Tested configurations
 
@@ -10,7 +10,9 @@ Hardware tests through 16 December 2026 used **macOS 27.2.1 (26B131)**. All thre
 | Compute Module 5, 4 GB, CM5 IO Board | PCIe NVMe SSD | Four cores, accelerated 1080p desktop, Ethernet, SSH, automatic cooling and [NVMe health reporting](#compute-module-5-with-nvme) |
 | Raspberry Pi 500+, 16 GB | USB SSD | Four cores, accelerated 720p desktop, Ethernet and SSH. macOS detected the integrated keyboard and the internal 256 GB NVMe drive. |
 
-**The 500+ is experimental.** Two successful USB boots used an extra `bcm2712-rpi-500.dtb` and a GPIO serial console. The standard [build profiles](runtime.md#choose-a-board-and-graphics-profile) do not cover this setup. Whether the console is required is unknown. Booting from the internal SSD remains unverified.
+**The 500+ is experimental.** Two USB boots reached Finder using `bcm2712-rpi-500.dtb` and a GPIO serial console. A separate direct-boot installation on an internal 256 GB NVMe SSD reached the desktop with a diagnostic kernel using the [dedicated UART10 console](header.md#serial). The firmware handed off with the PCIe link down and the NVMe driver brought it back up. The name and password screen avoided a repeated SecurityAgent crash while rendering account pictures.
+
+A subsequent fresh installation on the 500+ reached the desktop with the standard quiet kernel and the installer’s name and password screen. [First startup](../tools/prepare/README.md#first-startup) took about 13 minutes including interactive setup. The test did not isolate the cause of the earlier boot delay or measure subsequent startups.
 
 System Information shows the Raspberry Pi product name, board-derived serial number and installed memory. The macOS model identifier `VirtualMac2,1` is expected. A 2 GB configuration remains unverified.
 
@@ -44,7 +46,7 @@ The Pi 5 took 481 ms and 2,458 ms to compile and draw two [offscreen test scenes
 
 - **Ethernet and USB.** All three boards negotiated gigabit Ethernet. On the Pi 5 a USB keyboard, mouse and second drive worked alongside the USB system disk.
 - **Wireless.** The Pi 5 Wi-Fi interface turns on and off in macOS. Bluetooth can take several attempts to turn on.
-- **microSD.** System Information lists the built-in reader. The standard build protects cards against writes. Booting macOS from microSD remains unverified.
+- **microSD.** By default, data cards are read-only. The [driver](../drivers/storage/sdhci/sdhci_bcm2712.cpp) allows writes to a recognized startup card when the firmware boots from SD. Booting macOS from microSD remains unverified.
 - **40-pin header.** GPIO17 passed input, output and interrupt checks. UART0 passed internal loopback at 115200 baud. I²C1 reported no device on an empty bus and SPI0 completed a four-byte transfer at 1 MHz. Tests did not include external serial, I²C or SPI peripherals.
 
 ## Compute Module 5 with NVMe

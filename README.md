@@ -12,9 +12,9 @@ pectin is experimental. The hardware results below cover **macOS 27.2.1 (26B131)
 | --- | --- | --- |
 | **Raspberry Pi 5** | 8 GB | USB SSD |
 | **Compute Module 5** on the CM5 IO Board | 4 GB | PCIe NVMe SSD or USB SSD¹ |
-| **Raspberry Pi 500+** | 16 GB | USB SSD · Experimental |
+| **Raspberry Pi 500+** | 16 GB | USB SSD or internal NVMe SSD¹ · Experimental |
 
-The 500+ booted from USB with a Raspberry Pi 500 device tree. macOS detected the built-in keyboard and internal NVMe SSD. Booting from the internal SSD is untested.
+The 500+ reached the desktop with the standard installer kernel. [First startup and setup](tools/prepare/README.md#first-startup) took about 13 minutes in one test.
 
 ## What works?
 
@@ -44,7 +44,7 @@ These results apply to the Pi 5 unless a row names another board.
 | Bluetooth | Partial | Pair a Bluetooth mouse.¹ Turning Bluetooth on can take several attempts. |
 | USB peripherals | Works | Use keyboards, mice and external drives alongside a USB startup disk. |
 | NVMe on CM5 | Works | Boot directly from an SSD and check its health and temperature in Stats. The controller must support 4 KiB memory pages. |
-| Built-in microSD reader | Partial | Read files from a card.¹ Writing to the card is unavailable in the standard build. |
+| Built-in microSD reader | Partial | Read files from a card.¹ By default, the driver allows writes only to a recognized startup card when the Pi boots from SD. |
 
 ### Raspberry Pi hardware
 
@@ -60,7 +60,9 @@ These results apply to the Pi 5 unless a row names another board.
 
 ## Getting started
 
-The [build guide](docs/runtime.md) covers updating an existing installation on a spare drive. The desktop tests used the `compat` graphics profile. The default `PectinMetal` plug-in has passed host tests only.
+For a fresh installation, run `./pectin-prepare` on an Apple silicon Mac with a spare external drive or SD card. Read the [guided installer instructions](tools/prepare/README.md) first. The direct-boot layout is experimental. The Mac prepares the volumes before writing the drive.
+
+For an existing installation, follow the [runtime build guide](docs/runtime.md). The original desktop tests used the `compat` graphics profile. The 500+ NVMe test used the default `PectinMetal` plug-in.
 
 [40-pin header and pinout](docs/header.md) · [Cooling and fan control](docs/cooling.md) · [Developer tools](tools/README.md) · [Acknowledgments](ACKNOWLEDGMENTS.md)
 

@@ -1,0 +1,11 @@
+{
+  "arguments": "pectin_pi5=1 pectin_hdmi_audio=1 pectin_cam=3 pi5_hdmi_probe=1 pectin_dual_hdmi=1 pi5_dvfs=1 pi5_idle_wfe=1 pi5_pwrbtn=1 fips_mode=64 pi5_wifi=1 pi5_wifi_fw=1 pi5_wifi_native=1 pi5_hevc_probe=1 pi5_hevc_hold=1 pi5_hevc_irq=1",
+  "configuration": "0x6f",
+  "store_v1": {
+    "identity": "MalumNV-identity-v1",
+    "keycheck": "MalumNV-keycheck-v1",
+    "xart": "MalumNV-xART-v1",
+    "xart_noid": "MalumNV-xART-v1-noid",
+    "magic": "MALUMNV1"
+  }
+}

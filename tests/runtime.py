@@ -20,7 +20,11 @@ boot = root / "BOOT"
 board = os.environ["PECTIN_BOARD"]
 if (boot / "config.txt").read_bytes() != Path(f"config/{board}.txt").read_bytes():
     raise SystemExit(f"Incorrect firmware settings for {board}")
-if (boot / "cmdline.txt").read_bytes() != Path(os.environ["PECTIN_CMDLINE"]).read_bytes():
+installer = os.environ.get("PECTIN_SETUP") == "1"
+if installer:
+    if board != "universal" or (boot / "cmdline.txt").exists():
+        raise SystemExit("Installer runtime must be independent of the destination")
+elif (boot / "cmdline.txt").read_bytes() != Path(os.environ["PECTIN_CMDLINE"]).read_bytes():
     raise SystemExit(f"Incorrect root partition selection for {board}")
 compat = os.environ["PECTIN_PROFILE"] == "compat"
 plugin = "RavynV3DMetal" if compat else "PectinMetal"
@@ -103,9 +107,13 @@ for arch in ("arm64", "arm64e"):
     if not match or bytes.fromhex(match[1]) not in records:
         raise SystemExit(f"Kernel and {arch} driver differ")
 print(f"Verified both {plugin} slices in {len(records):,} signature records")
-files = [boot / name for name in ("config.txt", "cmdline.txt", "kernel_2712.img", "armstub8-2712.bin",
+files = [boot / name for name in ("config.txt", "kernel_2712.img", "armstub8-2712.bin",
                                   "bcm2712-rpi-5-b.dtb", "bcm2712d0-rpi-5-b.dtb",
                                   "bcm2712-rpi-cm5-cm5io.dtb", "bcm2712-rpi-cm5l-cm5io.dtb")]
+if not installer:
+    files.append(boot / "cmdline.txt")
+if board == "pi500" or installer:
+    files.append(boot / "bcm2712-rpi-500.dtb")
 files += sorted(p for p in bundle.rglob("*") if p.is_file())
 checksums = []
 for path in files:

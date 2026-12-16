@@ -294,6 +294,18 @@ int main(void)
    g_ok = true;
    separated_triangles();
    joining();
+   // A render target sampled in a later pass must keep its packed channel order.
+   for (unsigned pf = 90; pf <= 94; pf += 4) {
+      bool ok, wide;
+      uint8_t swizzle[4];
+      enum mf_format sampled;
+      enum mf_format target = rp_rt_format(pf, &ok);
+      CHECK(ok && mf_format_cpp(target) == 4);
+      CHECK((target == MF_FORMAT_RGB10A2_UNORM) == (pf == 90));
+      const struct fmt_desc *desc = fmt_lookup(pf);
+      CHECK(desc && desc->bpp == 4 && desc->has_alpha && tmu_inexact_format(desc));
+      CHECK(tmu_format(desc, &sampled, swizzle, &wide) && !wide && sampled == target);
+   }
    dependencies();
    readers();
    desktop();

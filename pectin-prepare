@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if [ "$(uname -m)" != arm64 ] || [ "$(uname -s)" != Darwin ]; then
+    echo "Use an Apple silicon Mac and a native Terminal session." >&2
+    exit 1
+fi
+if ! xcode-select -p >/dev/null 2>&1 || ! xcrun --find swift >/dev/null 2>&1; then
+    echo "Install Xcode and open it once, then try again." >&2
+    exit 1
+fi
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+umask 077
+swift build --package-path tools/prepare --product pectin-prepare --quiet
+exec tools/prepare/.build/debug/pectin-prepare "$@"

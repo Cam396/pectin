@@ -20,7 +20,7 @@ RD_IMG = WORK / "ramdisk_gpt.raw"
 
 STAGE_ADDR      = 0x00080000
 MBOX_BUF_PA     = 0x06000000
-INITRD_STAGE_PA = 0x08000000  # Staging address for the optional restore disk
+INITRD_STAGE_PA = 0x08000000  # Firmware load address for restore.raw
 RP1_UART0_PA    = 0x1c00030000
 BCM_UART10_PA   = 0x107d001000
 VC_MBOX_PA      = 0x107c013880
@@ -68,10 +68,14 @@ def load_wifi_firmware(directory: Path, require_rpt4: bool) -> tuple[bytes, byte
     return payload, descriptor
 
 def load_bluetooth_hcd() -> tuple[bytes, bytes]:
-    # Keep one byte-for-byte source for the existing C0/D0 Bluetooth firmware.
-    source = Path(os.environ["PECTIN_INPUTS"]) / "firmware" / "bcm4345c0_fw.hpp"
-    match = re.search(r"kBcm4345C0Hcd\[63806\]\s*= \{([^}]+)\};", source.read_text())
-    payload = bytes(int(value, 16) for value in re.findall(r"0x([0-9a-f]{2})u", match[1])) if match else b""
+    firmware = Path(os.environ["PECTIN_INPUTS"]) / "firmware"
+    if os.environ.get("PECTIN_SETUP") == "1":
+        source = firmware / "BCM4345C0.hcd"
+        payload = source.read_bytes()
+    else:
+        source = firmware / "bcm4345c0_fw.hpp"
+        match = re.search(r"kBcm4345C0Hcd\[63806\]\s*= \{([^}]+)\};", source.read_text())
+        payload = bytes(int(value, 16) for value in re.findall(r"0x([0-9a-f]{2})u", match[1])) if match else b""
     if (len(payload) != 63806 or align64(len(payload)) > RADIO_FW_LIMIT - BT_HCD_PA or
             hashlib.sha256(payload).hexdigest() != "51c45e77ddad91a19e96dc8fb75295b2087c279940df2634b23baf71b6dea42c"):
         raise SystemExit(f"Unexpected Bluetooth HCD bytes in {source}")
@@ -80,7 +84,7 @@ def load_bluetooth_hcd() -> tuple[bytes, bytes]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=WORK / "kernel_2712_macos27.img")
-    ap.add_argument("--with-ramdisk", action="store_true", help="Stage the APFS restore disk via initramfs")
+    ap.add_argument("--with-ramdisk", action="store_true", help=f"Stage the restore RAM disk via initramfs at {INITRD_STAGE_PA:#x}")
     ap.add_argument("--cpus", type=int, default=4)
     ap.add_argument("--keep-rtc", action="store_true", default=True, help="Keep pl031-rtc mapped to BCM2712 SYS_TIMER (required by bsd_init)")
     ap.add_argument("--mem-gb", type=int, default=3, choices=[3, 7, 15], help="Fallback managed RAM if dynamic OTP detection is disabled/unavailable: 3 (4 GB), 7 (8 GB), or 15 (16 GB)")
@@ -329,9 +333,7 @@ def main():
     if args.soc_name:
         dt.put("/device-tree/product", "product-soc-name", args.soc_name.encode() + b"\x00")
         print(f"[pectin:pack] product-soc-name={args.soc_name!r}")
-    # Pi 5 has no Apple SEP / iBoot System Container (iSC): DELETE has-xart completely
-    # (IOKit deserializes 4-byte DT props as non-NULL OSData even if 0x00000000!) so
-    # apfs_boot_util (mount-phase-1) cleanly skips the iSC xART volume mount!
+    # The Pi has no Apple SEP. The normal OS still requires an iBoot container.
     dt.nodes.get("/device-tree/defaults", {}).pop("has-xart", None)
     dt.nodes.get("/device-tree/defaults", {}).pop("force-sep-nonce", None)
     dt.nodes.get("/device-tree/filesystems-props", {}).pop("isc_size", None)
@@ -357,6 +359,13 @@ def main():
         dt.put("/device-tree/chosen", "boot-ramdmg-size", struct.pack("<Q", rd_sz))
         dt.put("/device-tree/chosen", "boot-ramdmg-extents", struct.pack("<QQ", RD_PA, rd_sz))
         dt.put("/device-tree/chosen", "apfs-preboot-uuid", b"D10C5F4D-49C2-499F-96A2-16C7463AC473\x00")
+
+        # APFS and USB/NVMe may register in either order. Match Apple's
+        # restore volume directly, before any installation disk is opened.
+        dt.put("/device-tree/chosen", "root-matching",
+               b"<dict><key>IOProviderClass</key><string>AppleAPFSVolume</string>"
+               b"<key>IOPropertyMatch</key><dict><key>UUID</key>"
+               b"<string>D10C5F4D-49C2-499F-96A2-16C7463AC473</string></dict></dict>\x00")
 
     # Four logical CPU IDs are exposed by the monitor, including any parked cores.
     for cpu in tuple(dt.children["/device-tree/cpus"]):
@@ -888,8 +897,6 @@ msg_id_active: .ascii "[pectin:boot] factory serial published"
         parts.append(args.extra_args.strip())
     if args.root_dev:
         parts.append(f"rd={args.root_dev}")
-    elif rd_sz:
-        parts.append("rd=disk1s1 -s")
     cmdline = " ".join(parts).encode()
     print(f"[pectin:pack] boot-args: {cmdline.decode()}")
     arguments = BootArguments(
@@ -931,65 +938,18 @@ real_start:
     cmp     w0, #2
     b.ne    check_debug
     ldr     x20, ={hex(RP1_UART0_PA)}
-    ldr     w2, [x20, #0x30]
-    and     w2, w2, #1
-    cbz     w2, uart10_skip
-    b       uart_banner
+    b       check_transmitter
 check_debug:
     cmp     w0, #1
     b.ne    uart_banner
+    /* TF-A has already configured UART10 at 115200. Keep its clock and FIFO. */
     ldr     x20, ={hex(BCM_UART10_PA)}
-    mrs     x3, cntpct_el0
-    mrs     x4, cntfrq_el0
-    add     x3, x3, x4, lsr #6        /* up to 15.6 ms for the whole FIFO */
-uart10_drain:
-    ldr     w2, [x20, #0x18]
-    tbz     w2, #3, uart10_init
-    mrs     x4, cntpct_el0
-    cmp     x4, x3
-    b.lo    uart10_drain
-uart10_skip:
+check_transmitter:
+    ldr     w2, [x20, #0x30]          /* PL011 UARTCR */
+    tbz     w2, #0, uart_skip         /* UARTEN */
+    tbnz    w2, #8, uart_banner       /* TXE */
+uart_skip:
     mov     x20, xzr
-    b       uart_banner
-uart10_init:
-    str     wzr, [x20, #0x30]         /* CR: disabled */
-    str     wzr, [x20, #0x38]         /* IMSC */
-    str     wzr, [x20, #0x48]         /* DMACR */
-    str     wzr, [x20, #0x2c]         /* clear FIFO */
-    /* Query the firmware UART clock. The static DTS clock may be overridden.
-     * Same property request as vc_mailbox.cpp query_u32, clock ID 2. */
-    ldr     x21, ={hex(MBOX_BUF_PA)}
-    ldr     x24, ={hex(VC_MBOX_PA)}
-    adr     x9, mbox_uart_clk_req
-    ldp     x0, x1, [x9]
-    ldp     x2, x3, [x9, #16]
-    stp     x0, x1, [x21]
-    stp     x2, x3, [x21, #16]
-    mov     x0, #32
-    bl      mbox_call
-    cbz     w0, uart10_skip
-    ldr     w2, [x21, #16]
-    ldr     w3, =0x80000008          /* response with 8 bytes */
-    cmp     w2, w3
-    b.ne    uart10_skip
-    ldr     w2, [x21, #20]
-    cmp     w2, #2
-    b.ne    uart10_skip
-    ldr     w2, [x21, #24]
-    /* round(64 * Hz / (16 * 115200)), with fractional carry */
-    mov     x3, #28800
-    add     x2, x2, x3, lsr #1
-    udiv    x2, x2, x3
-    lsr     x3, x2, #6
-    cbz     x3, uart10_skip
-    and     w2, w2, #63
-    str     w3, [x20, #0x24]          /* IBRD */
-    str     w2, [x20, #0x28]          /* FBRD */
-    mov     w2, #0x70                 /* 8N1, FIFO, latch divisors */
-    str     w2, [x20, #0x2c]
-    mov     w2, #0x101                /* UARTEN | TXE */
-    str     w2, [x20, #0x30]
-    dsb     sy
 uart_banner:
     adr     x0, msg_banner
     bl      puts
@@ -1172,15 +1132,15 @@ console_recorded:
     adr     x0, msg_copy_kc
     bl      puts
 {layout.transfer("kernel", KC_PA, DT_PA)}
-    /* Copy the restore disk to {hex(RD_PA)} when supplied. */
-    ldr     x2, ={hex(align64(rd_sz))}
-    cbz     x2, skip_rd
+    .if {rd_sz}
+    /* puts reads UART status into w2. Load all copy arguments after it. */
     adr     x0, msg_copy_rd
     bl      puts
     ldr     x0, ={hex(INITRD_STAGE_PA)}
     ldr     x1, ={hex(RD_PA)}
+    ldr     x2, ={hex(align64(rd_sz))}
     bl      copy64
-skip_rd:
+    .endif
 
     /* Patch boot_args.Video at {hex(BA_PA)} + 40 with the live VideoCore HDMI FB */
     cbz     x26, skip_fb_ba
@@ -1312,10 +1272,6 @@ mbox_call:
     cmp     w0, w1
     cset    w0, eq
     ret
-
-.balign 16
-mbox_uart_clk_req:
-    .word 32, 0, 0x00030002, 8, 4, 2, 0, 0
 
 .balign 16
 mbox_wh_req:

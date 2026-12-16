@@ -32,6 +32,14 @@ static void rows(void) {
         pectin_write(row, 2, f, color);
         assert(pectin_read(row, 2, f) == color);
     }
+    // Native Metal clears of red with two-thirds alpha.
+    for (unsigned f = 90; f <= 94; f += 4) {
+        pectin_write(row, 1, f, 0xaaff0000u);
+        uint32_t packed;
+        memcpy(&packed, row + 4, sizeof packed);
+        assert(packed == (f == 90 ? 0x800003ffu : 0xbff00000u));
+        assert(pectin_read(row, 1, f) == 0xaaff0000u);
+    }
     pectin_write(row, 1, 1, color);
     assert(pectin_read(row, 1, 1) == 0xaeaeaeae);
     pectin_write(row, 1, 30, color);

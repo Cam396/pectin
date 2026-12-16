@@ -25,6 +25,7 @@
 #include "eth_rp1_macb.hpp"
 #include "platform.hpp"
 #include "nvme_bcm2712.hpp"
+#include "sdhci_bcm2712.hpp"
 #include "vc_mailbox.hpp"
 
 /* Kernelcache addresses resolved from the reference kernelcache by kernel/interfaces/build.py
@@ -39,6 +40,14 @@ namespace pectin::nvstore {
 namespace {
 
 using usb_stor::RawDiskRef;
+
+// Bind the operations once, only after matching the physical provider of root.
+struct StartupDisk : RawDiskRef {
+    const char *name;
+    decltype(&usb_stor::raw_read) read;
+    decltype(&usb_stor::raw_write) write;
+    decltype(&usb_stor::raw_sync_cache) sync;
+};
 
 inline constexpr uint32_t kPageSize = 4096u;
 inline constexpr uint32_t kMetaPages = 2u;
@@ -120,8 +129,7 @@ struct State {
     uint8_t identity[32];
     uint8_t key_check[16];
     /* persistent backend */
-    RawDiskRef disk;
-    bool is_nvme;
+    StartupDisk disk;
     uint64_t part_lba;
     uint32_t blocks_per_page;
     uint64_t page_gen[2]; /* 0 = copy invalid */
@@ -339,26 +347,14 @@ int find_image(const ImageSet &set, uint32_t key) noexcept {
 /* ---------------------------------------------------------------------------------------- */
 /* Disk access (persistent mode only, caller holds the store lock).                          */
 
-bool raw_read_backend(const RawDiskRef &ref, bool is_nvme, uint64_t lba, uint32_t nblks, void *buf) noexcept {
-    return is_nvme ? nvme::raw_read(ref, lba, nblks, buf) : usb_stor::raw_read(ref, lba, nblks, buf);
-}
-
-bool raw_write_backend(const RawDiskRef &ref, bool is_nvme, uint64_t lba, uint32_t nblks, const void *buf) noexcept {
-    return is_nvme ? nvme::raw_write(ref, lba, nblks, buf) : usb_stor::raw_write(ref, lba, nblks, buf);
-}
-
-bool raw_sync_backend(const RawDiskRef &ref, bool is_nvme) noexcept {
-    return is_nvme ? nvme::raw_sync_cache(ref) : usb_stor::raw_sync_cache(ref);
-}
-
 bool read_pages(uint32_t first_page, uint32_t npages, void *buf) noexcept {
     const uint64_t lba = g_st.part_lba + static_cast<uint64_t>(first_page) * g_st.blocks_per_page;
-    return raw_read_backend(g_st.disk, g_st.is_nvme, lba, npages * g_st.blocks_per_page, buf);
+    return g_st.disk.read(g_st.disk, lba, npages * g_st.blocks_per_page, buf);
 }
 
 bool write_pages(uint32_t first_page, uint32_t npages, const void *buf) noexcept {
     const uint64_t lba = g_st.part_lba + static_cast<uint64_t>(first_page) * g_st.blocks_per_page;
-    return raw_write_backend(g_st.disk, g_st.is_nvme, lba, npages * g_st.blocks_per_page, buf);
+    return g_st.disk.write(g_st.disk, lba, npages * g_st.blocks_per_page, buf);
 }
 
 inline uint32_t slot_first_page(uint32_t slot) noexcept { return kMetaPages + slot * kSlotPages; }
@@ -421,7 +417,7 @@ IOReturn commit_locked(const ImageSet &next, int new_data_index) noexcept {
     if (new_data_index >= 0) {
         const Image &im = next.img[new_data_index];
         if (!write_pages(slot_first_page(im.slot), im.length / kPageSize, im.data) ||
-            !raw_sync_backend(g_st.disk, g_st.is_nvme)) {
+            !g_st.disk.sync(g_st.disk)) {
             g_st.failed = true;
             klog("[pectin:nv] ERROR: data write to slot %u failed; store is read-only for this boot\n", im.slot);
             return kIOReturnIOError;
@@ -435,7 +431,7 @@ IOReturn commit_locked(const ImageSet &next, int new_data_index) noexcept {
     uint64_t newest = g_st.page_gen[0] > g_st.page_gen[1] ? g_st.page_gen[0] : g_st.page_gen[1];
     if (g_st.gen_floor > newest) newest = g_st.gen_floor;
     build_meta(*meta, newest + 1u, next);
-    const bool ok = write_pages(target, 1u, meta) && raw_sync_backend(g_st.disk, g_st.is_nvme);
+    const bool ok = write_pages(target, 1u, meta) && g_st.disk.sync(g_st.disk);
     kpi_IOFreeData(meta, sizeof(MetaPage));
     if (!ok) {
         g_st.failed = true;
@@ -590,8 +586,7 @@ bool is_disk_partition(const char *name) noexcept {
  * boot_device.cpp installed for the partition recorded on the boot partition, else the explicit
  * rd= BSD name. Any other Apple DT selector (root-matching / boot-uuid from elsewhere) takes
  * precedence over rd= in IOFindBSDRoot and is not followed here. */
-const char *resolve_root_disk(RawDiskRef &ref, bool &is_nvme, uint8_t (&uuid)[16]) noexcept {
-    is_nvme = false;
+const char *resolve_root_disk(StartupDisk &ref, uint8_t (&uuid)[16]) noexcept {
     char name[128]{};
     OSDictionary *matching = bootdev::copy_root_media_matching(name, sizeof(name));
     if (!matching) {
@@ -676,28 +671,36 @@ const char *resolve_root_disk(RawDiskRef &ref, bool &is_nvme, uint8_t (&uuid)[16
     }
     IORegistryEntry *provider = kpi_IORegistryEntry_copyParentEntry(entry, kpi_gIOServicePlane);
     const bool sole_parent = provider && kpi_IORegistryEntry_isParent(entry, provider, kpi_gIOServicePlane, true);
-    bool backed = false;
     if (sole_parent) {
         if (usb_stor::raw_disk_for_provider(provider, ref)) {
-            backed = true;
-            is_nvme = false;
+            ref.name = "USB";
+            ref.read = usb_stor::raw_read;
+            ref.write = usb_stor::raw_write;
+            ref.sync = usb_stor::raw_sync_cache;
         } else if (nvme::raw_disk_for_provider(provider, ref)) {
-            backed = true;
-            is_nvme = true;
+            ref.name = "NVMe";
+            ref.read = nvme::raw_read;
+            ref.write = nvme::raw_write;
+            ref.sync = nvme::raw_sync_cache;
+        } else if (sdhci::raw_disk_for_provider(provider, ref)) {
+            ref.name = "SD";
+            ref.read = sdhci::raw_read;
+            ref.write = sdhci::raw_write;
+            ref.sync = sdhci::raw_sync_cache;
         }
     }
     release_registry_object(provider);
     release_registry_object(entry);
-    if (!backed) return "startup media is not backed by a live pre-root USB or NVMe attachment";
+    if (!ref.name) return "no live startup storage provider";
     g_st.root_media_id = media_id;
     mem_copy(g_st.root_label, name, sizeof(g_st.root_label) - 1u);
     g_st.root_label[sizeof(g_st.root_label) - 1u] = '\0';
-    klog("[pectin:nv] matched startup IOMedia %s to %s attachment %u\n", name, is_nvme ? "NVMe" : "USB",
+    klog("[pectin:nv] matched startup IOMedia %s to %s attachment %u\n", name, ref.name,
          ref.attach_gen);
     return nullptr;
 }
 
-const char *find_store_partition(const RawDiskRef &ref, bool is_nvme, const uint8_t (&root_uuid)[16],
+const char *find_store_partition(const StartupDisk &ref, const uint8_t (&root_uuid)[16],
                                  uint64_t &nv_first, uint64_t &nv_last) noexcept {
     const uint32_t bs = ref.block_size;
     if ((bs != 512u && bs != kPageSize) || ref.total_blocks < 3u) return "unsupported startup disk geometry";
@@ -707,7 +710,7 @@ const char *find_store_partition(const RawDiskRef &ref, bool is_nvme, const uint
     uint8_t *ents = nullptr;
     size_t ents_alloc = 0u;
     do {
-        if (!raw_read_backend(ref, is_nvme, 1u, 1u, hdr) || !bytes_equal(hdr, "EFI PART", 8u)) break;
+        if (!ref.read(ref, 1u, 1u, hdr) || !bytes_equal(hdr, "EFI PART", 8u)) break;
         const uint32_t hsize = rd32(hdr + 12);
         if (hsize < 92u || hsize > bs) break;
         const uint32_t hcrc = rd32(hdr + 16);
@@ -725,7 +728,7 @@ const char *find_store_partition(const RawDiskRef &ref, bool is_nvme, const uint
             ent_lba < 2u || ent_lba >= usable_first || eblks > usable_first - ent_lba) break;
         ents_alloc = static_cast<size_t>(eblks) * bs;
         ents = static_cast<uint8_t *>(kpi_IOMallocData(ents_alloc));
-        if (!ents || !raw_read_backend(ref, is_nvme, ent_lba, eblks, ents) ||
+        if (!ents || !ref.read(ref, ent_lba, eblks, ents) ||
             crc32(ents, ents_bytes) != rd32(hdr + 88u)) break;
 
         const uint8_t *root = nullptr;
@@ -782,12 +785,11 @@ const char *find_store_partition(const RawDiskRef &ref, bool is_nvme, const uint
 }
 
 void probe_thread(void *) noexcept {
-    RawDiskRef ref{};
-    bool is_nvme = false;
+    StartupDisk ref{};
     uint8_t root_uuid[16];
     uint64_t nv_first = 0u, nv_last = 0u;
-    const char *why = resolve_root_disk(ref, is_nvme, root_uuid);
-    if (!why) why = find_store_partition(ref, is_nvme, root_uuid, nv_first, nv_last);
+    const char *why = resolve_root_disk(ref, root_uuid);
+    if (!why) why = find_store_partition(ref, root_uuid, nv_first, nv_last);
     IOLock *lk = store_lock();
     if (!lk) return;
     platform::ScopedIoLock guard(lk);
@@ -797,13 +799,12 @@ void probe_thread(void *) noexcept {
         return;
     }
     g_st.disk = ref;
-    g_st.is_nvme = is_nvme;
     g_st.part_lba = nv_first;
     g_st.blocks_per_page = kPageSize / ref.block_size;
     bool persistent = false;
     why = open_store_locked(persistent);
     klog("[pectin:nv] startup keystore @ LBA %llu..%llu on %s %04x:%04x\n", nv_first, nv_last,
-         is_nvme ? "NVMe" : "USB", ref.vid, ref.pid);
+         ref.name, ref.vid, ref.pid);
     decide_locked(persistent ? Mode::Persistent : Mode::Volatile, why);
 }
 
@@ -1058,7 +1059,7 @@ void init() noexcept {
 }
 
 void on_usb_disk_attached(const usb_stor::RawDiskRef &ref) noexcept { on_attach(ref); }
-void on_nvme_disk_attached() noexcept { start_probe_once(); }
+void on_startup_disk_attached() noexcept { start_probe_once(); }
 
 void verify_root(uint64_t root_media_id, const char *root_name) noexcept {
     if (mode_now() != Mode::Persistent) return;

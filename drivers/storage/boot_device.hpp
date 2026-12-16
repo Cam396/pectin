@@ -48,6 +48,7 @@ bool ethernet_mac(uint8_t out_mac[6]) noexcept;
 
 /* True if cmdline.txt on the boot partition named the startup partition (root=PARTUUID=...). */
 bool has_recorded_root() noexcept;
+bool booted_from_sd() noexcept;
 
 /* True if this 128-byte-or-larger GPT partition entry is the recorded startup partition
  * (same unique partition GUID, Apple APFS partition type). */

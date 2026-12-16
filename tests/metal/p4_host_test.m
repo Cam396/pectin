@@ -38,6 +38,11 @@ int main(int argc, char **argv) { setbuf(stdout, NULL); @autoreleasepool {
   if (!L) { printf("FAIL library: %s\n", es(e)); return 2; }
   id<MTLDevice> dev = (__bridge id)CFBridgingRetain(class_createInstance(objc_getClass(PECTIN_DEVICE_CLASS), 0));
 
+  CHECK([dev respondsToSelector:@selector(supportsVertexAmplificationCount:)],
+        "device implements the vertex amplification query");
+  CHECK([dev supportsVertexAmplificationCount:1] && ![dev supportsVertexAmplificationCount:2],
+        "vertex amplification matches the single-view pipeline limit");
+
   // 1. render pipelines
   MTLRenderPipelineDescriptor *rd = [MTLRenderPipelineDescriptor new];
   rd.vertexFunction = [L newFunctionWithName:@"tvs"]; rd.fragmentFunction = [L newFunctionWithName:@"pfs"];

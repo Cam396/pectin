@@ -25,6 +25,12 @@ The [IMX219 driver](drivers/camera/cam_rp1_regs.hpp) follows the access procedur
 - The **Raspberry Pi Linux** [HEVC driver](https://github.com/raspberrypi/linux/tree/7b0090ac2e6ef164e94320a1a8e1617f542510f7/drivers/media/platform/raspberrypi/hevc_dec) served as a hardware reference for the [decoder](media/hevc/lib/emit.c), including register fields, context ordering, command sequencing, memory layout and interrupts.
 - **WebKit** provides the two interface headers used to build the VideoToolbox provider. The headers are [external build inputs](docs/runtime.md#local-prerequisites) from a [pinned WebKit revision](media/hevc/spi/WEBKIT.rev), copyright 2020 Apple Inc. See [Apple’s two-clause notice](third_party/licenses/webkit.txt).
 
+## Guided installer
+
+The installer builds [Cam396’s APFS volume helper](https://github.com/Cam396/ProjectMalum/blob/2ef08c9931a2e3b185496e7c0b7191d1db89caf1/malum-xlate/apfs_grow.c) under the [MIT license](third_party/licenses/cam396.txt). The Mac-side disk preparation follows the earlier Raspberry Pi port’s approach to staging APFS images. The [iBoot image builder](tools/prepare/apfs.py) uses the volume roles and superblock format described in the [Apple File System Reference](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf).
+
+The installer uses [blacktop/ipsw](https://github.com/blacktop/ipsw) to open Apple’s encrypted images. [Raspberry Pi](https://github.com/raspberrypi/firmware) supplies the device trees. RPi-Distro maintains the [wireless](https://github.com/RPi-Distro/firmware-nonfree) and [Bluetooth](https://github.com/RPi-Distro/bluez-firmware) firmware packages.
+
 ## Licensing
 
 The [MIT license](LICENSE) covers original pectin code and documentation. Third-party components retain their own terms. The [license directory](third_party/licenses/) contains the notices included in the signed Metal bundle. See [runtime distribution](docs/runtime.md#runtime-distribution) for the scope of those notices and the separate restrictions on Apple software and firmware.

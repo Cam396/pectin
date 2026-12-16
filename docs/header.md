@@ -41,7 +41,18 @@ A controller entry confirms availability of the bus. A `PectinRP1Peripheral` ent
 
 Open `/dev/cu.uart0` in a macOS serial application for an outgoing connection. The corresponding terminal device is `/dev/tty.uart0`. Use matching settings at both ends. The tested settings are 115200 baud, 8 data bits, no parity and 1 stop bit.
 
-If the firmware selects UART0 for console output, pectin reserves it and omits the user serial port. Check the console selection before using GPIO14 and GPIO15. The [CM5 profile](../config/cm5-nvme.txt) enables RP1 serial diagnostics and uses different settings from the Pi 5 profile.
+The Pi 5, Pi 500/500+ and Compute Module 5 profiles use the dedicated **UART10** debug console at 115200 baud, 8N1. The Pi 5 has a three-pin debug connector. On other boards, check whether the connector is fitted and accessible. The CM5 also exposes the signals on [test points](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf). GPIO14 and GPIO15 carry a separate UART0.
+
+To move diagnostics to the 40-pin header, add the following lines to the appropriate section of `config.txt`. This example applies to the Pi 500 and 500+ only.
+
+```ini
+[pi500]
+enable_rp1_uart=1
+dtparam=uart0_console=on
+[all]
+```
+
+The [firmware setting](https://www.raspberrypi.com/documentation/computers/config_txt.html#enable_rp1_uart) initializes UART0. The device tree parameter selects it as the console. With this choice, pectin reserves GPIO14/15 and omits the UART0 serial port from macOS. Enabling the port alone with `dtparam=uart0=on` leaves the console on UART10.
 
 ## GPIO, I²C and SPI
 

@@ -136,6 +136,14 @@ static inline void pectin_write(uint8_t *row, size_t x, size_t format, uint32_t 
     }
     uint32_t word = color;
     if (format == 70 || format == 71) word = pectin_swap_rb(color);
+    if (format == 90 || format == 94) {
+        const uint32_t packed = format == 90 ? pectin_swap_rb(color) : color;
+        word = (((packed >> 24) * 3u + 127u) / 255u) << 30;
+        for (unsigned i = 0; i < 3; ++i) {
+            const unsigned v = (packed >> (8 * i)) & 255;
+            word |= ((v * 1023u + 127u) / 255u) << (10 * i);
+        }
+    }
     if (format == 550 || format == 551 || format == 554 || format == 555) {
         word = pectin_byte_xr(color) | (pectin_byte_xr(color >> 8) << 10) |
                (pectin_byte_xr(color >> 16) << 20);
