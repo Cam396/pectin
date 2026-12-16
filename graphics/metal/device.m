@@ -12317,8 +12317,8 @@ static void rv_ws_air_pass_end(PectinV3DRenderCommandEncoder *e) {
         }
         rv_mirror_prepare_render(e->_airMir);
     }
-    if (gIsWindowServer && n == 1 && dst && dst->_width >= 1280 && dst->_height >= 720 && !rv_off_word("airbbox"))
-        mfrp_ws_bound_single(pass, rv_ws_air_uploaded, e->_airMir);
+    if (gIsWindowServer && dst && dst->_width >= 1280 && dst->_height >= 720 && !rv_off_word("airbbox"))
+        mfrp_ws_bound_draws(pass, rv_ws_air_uploaded, e->_airMir);
     PectinV3DTexture *root = rv_tex_root(dst);
     uint64_t stored;
     /* Only a complete, tracked IOSurface can defer its damage notification.

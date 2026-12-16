@@ -391,9 +391,9 @@ void mfrp_track_output(struct mfrp_pass *pass, struct mfrp_output output);
  * caller owns ctx through pass end/abort and prepares the final job itself. */
 void mfrp_pass_set_prepare_split(struct mfrp_pass *pass, void (*prepare)(void *), void *ctx);
 /* Called after WS mirrors are uploaded, immediately before pass end. Only narrows
- * the supertile range for a verified single-draw QuartzCore pass. */
+ * the supertile range for a pass with verified positions for every draw. */
 typedef const void *(*mfrp_ws_lookup)(void *ctx, uint32_t handle, uint32_t va, size_t *size);
-void mfrp_ws_bound_single(struct mfrp_pass *pass, mfrp_ws_lookup lookup, void *ctx);
+void mfrp_ws_bound_draws(struct mfrp_pass *pass, mfrp_ws_lookup lookup, void *ctx);
 int mfrp_draw(struct mfrp_pass *pass, const struct mfrp_draw_state *st, const struct mfrp_draw *dr,
               char *err, size_t err_size);
 /* Whether the variant a draw with this state needs is compiled: 1 yes (mfrp_draw will not

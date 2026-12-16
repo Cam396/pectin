@@ -194,11 +194,75 @@ static void desktop(void)
    g_kio_used = NULL;
 }
 
+static const void *unmapped(void *ctx, uint32_t handle, uint32_t va, size_t *size)
+{
+   return NULL;
+}
+
+/* Exercise the uploaded geometry lookup and the actual RCL together. */
+static void separated_triangles(void)
+{
+   float matrix[16] = { [0] = 1, [5] = 1, [10] = 1, [15] = 1 };
+   float vertices[6][12] = {
+      {-.98f,.98f,0,1}, {-.96f,.98f,0,1}, {-.98f,.96f,0,1},
+      {.98f,-.98f,0,1}, {.96f,-.98f,0,1}, {.98f,-.96f,0,1}
+   };
+   uint16_t indices[] = {2,1,0,3,5,4};
+   struct mf_bo vb = {.map = vertices, .size = sizeof vertices};
+   struct mf_bo mb = {.map = matrix, .size = sizeof matrix};
+   struct mf_bo ib = {.map = indices, .size = sizeof indices};
+   const unsigned w = 1920, h = 1080;
+   struct mf_bo *dst = mf_bo_create(&g_dev, w*h*4, "coverage");
+   CHECK(dst);
+   struct mf_rt_target rt = {.load = MF_LOAD_LOAD, .store = true};
+   mf_surface_init_raster(&rt.surf, dst, 0, w, h, w*4, fmt);
+   enum { LIST, TWO, UNKNOWN, SHORT, BAD_W, STRIP, CLEAR, CLIPPED };
+   for (unsigned mode = LIST; mode <= CLIPPED; ++mode) {
+      struct mfrp_pass *p = calloc(1, sizeof(*p));
+      CHECK(p);
+      p->width = w; p->height = h;
+      p->nrt = p->samples = p->layers = p->njobs = 1;
+      rt.load = mode == CLEAR ? MF_LOAD_CLEAR : MF_LOAD_LOAD;
+      struct mf_job *j = &p->job;
+      CHECK(mf_job_begin_targets(&g_dev, j, NULL, &rt, 1, w, h, 1));
+      j->render_bbox_only = true;
+      j->bb_x1 = w; j->bb_y1 = h;
+      j->draw_count = mode == TWO || mode == UNKNOWN ? 2 : 1;
+      matrix[15] = mode == BAD_W ? 0 : 1;
+      matrix[12] = mode == CLIPPED ? 1 : 0;
+      p->qc[0] = (struct rp_qc_bounds){.vertex=&vb, .matrix=&mb, .index=&ib,
+         .index_bytes=2, .n=mode == TWO ? 3 : 6, .strip=mode == STRIP,
+         .vertex_bytes=mode == SHORT ? 80 : sizeof vertices};
+      if (mode == TWO) {
+         p->qc[1] = p->qc[0];
+         p->qc[1].ioff = 3*sizeof(uint16_t);
+      }
+      if (mode == CLIPPED) j->bb_x1 = 64;
+      mfrp_ws_bound_draws(p, unmapped, NULL);
+      struct mf_submit_cl cmd;
+      CHECK(mf_job_end(j, &cmd));
+      if (mode == LIST || mode == TWO) {
+         CHECK(j->perf_st_emit == 2);
+         CHECK(!j->store_bounds.x0 && !j->store_bounds.y0);
+         CHECK(j->store_bounds.x1 == w && j->store_bounds.y1 == h);
+      } else if (mode == CLIPPED) {
+         CHECK(j->perf_st_emit == 1);
+      } else {
+         CHECK(j->perf_st_emit == j->perf_st_grid);
+      }
+      mf_job_destroy(j);
+      free(p);
+   }
+   mf_bo_destroy(&g_dev, dst);
+   puts("PASS disjoint triangle coverage and conservative render lists");
+}
+
 int main(void)
 {
    mf_offline_init(&gpu);
    CHECK(mf_device_init(&g_dev, &mf_offline_ops, &gpu));
    g_ok = true;
+   separated_triangles();
    dependencies();
    readers();
    desktop();

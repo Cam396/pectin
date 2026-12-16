@@ -6617,7 +6617,8 @@ struct mfrp_pass {
    struct rp_qc_bounds {
       const struct mf_bo *vertex, *matrix, *index;
       uint32_t voff, moff, ioff, n, index_bytes, vertex_bytes;
-   } qc;
+      bool strip;
+   } qc[16];
    uint64_t gpu_us;
 };
 
@@ -8638,13 +8639,14 @@ mfrp_draw(struct mfrp_pass *ps, const struct mfrp_draw_state *st, const struct m
       snprintf(err, err_size, "%s: draw encoding failed", p->name);
       goto out_free;
    }
-   if (p->qc_fixed_position && ps->job.draw_count == 1 && ps->njobs == 1 &&
+   if (p->qc_fixed_position && ps->job.draw_count <= ARRAY_SIZE(ps->qc) && ps->njobs == 1 &&
        (dr->primitive == 3 || dr->primitive == 4) && !dr->vertex_start && !dr->base_vertex &&
        !dr->base_instance && dr->instance_count == 1 && dr->vertex_count >= 3 && dr->vertex_count <= 192 &&
        (!dr->indexed || dr->index_type <= 1) && d.vb.stride == 48 && d.vp_x == 0 && d.vp_y == 0 &&
        d.vp_w == ps->width && d.vp_h == ps->height && ubos[2] && ubos[2] != ps->zero_bo &&
        (!st->vs.buffers[2].bytes || st->vs.buffers[2].bytes_len >= 64)) {
-      ps->qc = (struct rp_qc_bounds){
+      ps->qc[ps->job.draw_count - 1] = (struct rp_qc_bounds){
+         .strip = dr->primitive == 4,
          .vertex = d.vb.bo, .matrix = ubos[2], .index = d.index_bo,
          .voff = d.vb.offset, .moff = offs[2], .ioff = d.index_offset, .n = dr->vertex_count,
          .index_bytes = dr->indexed ? (dr->index_type ? 4u : 2u) : 0,
@@ -8676,77 +8678,94 @@ rp_qc_input(const struct mf_bo *bo, uint32_t off, uint32_t need, mfrp_ws_lookup 
    return map && off <= n && need <= n - off ? map + off : NULL;
 }
 
-void
-mfrp_ws_bound_single(struct mfrp_pass *ps, mfrp_ws_lookup lookup, void *ctx)
+/* Keep a separate extent for each triangle in a list. A strip uses one
+ * conservative extent. Coordinates refer to uploaded data, including indices. */
+static bool
+rp_cover_draw(struct mfrp_pass *ps, const struct rp_qc_bounds *q, mfrp_ws_lookup lookup, void *ctx)
 {
-   if (!ps || !lookup || !ps->qc.n || ps->failed || ps->njobs != 1 || ps->job.draw_count != 1 ||
-       ps->nrt != 1 || ps->samples != 1 || ps->layers != 1 || ps->zs_on || !ps->job.render_bbox_only ||
-       ps->width > 8192 || ps->height > 8192)
-      return;
-   const struct rp_qc_bounds *q = &ps->qc;
+   if (!q->n)
+      return false;
    const uint8_t *vp = rp_qc_input(q->vertex, q->voff, q->vertex_bytes, lookup, ctx);
    const uint8_t *mp = rp_qc_input(q->matrix, q->moff, 64, lookup, ctx);
    const uint8_t *ip = rp_qc_input(q->index, q->ioff, q->index_bytes * q->n, lookup, ctx);
    if (!vp || !mp || (q->index_bytes && !ip))
-      return;
+      return false;
    float m[16];
    memcpy(m, mp, sizeof(m));
    /* Require an affine 2D transform with exactly unit w. No perspective
     * division or positional displacement by z. */
    if (m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 || m[8] != 0 || m[9] != 0)
-      return;
+      return false;
    for (unsigned j = 0; j < 16; ++j)
       if (!(m[j] >= -8 && m[j] <= 8))
-         return;
-   double lo[2] = { 1e6, 1e6 }, hi[2] = { -1e6, -1e6 };
+         return false;
+   struct mf_rect rects[64];
+   unsigned count = 0;
+   double lo[2] = {0}, hi[2] = {0};
    for (unsigned i = 0; i < q->n; ++i) {
       uint32_t ix = i;
       if (ip) {
          ix = 0;
          memcpy(&ix, ip + i * q->index_bytes, q->index_bytes);
          if (ix == (q->index_bytes == 2 ? 0xffffu : 0xffffffffu))
-            return;
+            return false;
       }
       const uint64_t off = 48ull * ix;
       if (off + 16 > q->vertex_bytes)
-         return;
+         return false;
       float v[4];
       memcpy(v, vp + off, sizeof(v));
       /* Bound source magnitudes as well as products. Flush-to-zero of
        * tiny scales cannot move a vertex by a pixel in this domain. */
       if (v[3] != 1 || !(v[0] >= -65536 && v[0] <= 65536 && v[1] >= -65536 && v[1] <= 65536 &&
                          v[2] >= -8192 && v[2] <= 8192))
-         return;
+         return false;
       for (unsigned j = 0; j < 2; ++j) {
          const double a = (double)m[j] * v[0], b = (double)m[j + 4] * v[1];
          if (!(a >= -8 && a <= 8 && b >= -8 && b <= 8))
-            return;
+            return false;
          const double clip = a + b + m[j + 12];
          if (!(clip >= -2 && clip <= 2))
-            return;
+            return false;
          const double pos = j ? (1 - clip) * 0.5 * ps->height : (1 + clip) * 0.5 * ps->width;
-         if (pos < lo[j]) lo[j] = pos;
-         if (pos > hi[j]) hi[j] = pos;
+         if (i == 0 || (!q->strip && i % 3 == 0)) {
+            lo[j] = hi[j] = pos;
+         } else {
+            if (pos < lo[j]) lo[j] = pos;
+            if (pos > hi[j]) hi[j] = pos;
+         }
+      }
+      if (q->strip ? i + 1 == q->n : i % 3 == 2) {
+         /* Absolute terms sum to at most 24, hence float rounding is
+          * below 24*4*2^-23*4096 < 0.05 pixels. Round outward and pad
+          * for viewport conversion and subpixel rasterization. */
+         rects[count++] = (struct mf_rect){
+            (int)(lo[0] - 2), (int)(lo[1] - 2), (int)(hi[0] + 3), (int)(hi[1] + 3)
+         };
       }
    }
-   /* Sum of absolute terms <= 24. Float multiply/add rounding at most
-    * 24*4*2^-23*4096 < 0.05 pixels. Round outward and pad by 2 pixels for
-    * viewport conversion and subpixel rasterization. Keep the original BCL
-    * clip and all draw commands, intersect only the RCL supertile envelope. */
+   mf_job_cover(&ps->job, rects, count, NULL, 0);
+   return true;
+}
+
+void
+mfrp_ws_bound_draws(struct mfrp_pass *ps, mfrp_ws_lookup lookup, void *ctx)
+{
+   if (!ps || !lookup || ps->failed || ps->njobs != 1 || !ps->job.draw_count ||
+       ps->job.draw_count > ARRAY_SIZE(ps->qc) || ps->nrt != 1 || ps->samples != 1 ||
+       ps->layers != 1 || ps->zs_on || !ps->job.render_bbox_only ||
+       ps->width > 8192 || ps->height > 8192)
+      return;
    struct mf_job *job = &ps->job;
-   uint32_t x0 = job->bb_x0, y0 = job->bb_y0, x1 = job->bb_x1, y1 = job->bb_y1;
-   if (lo[0] - 2 > x0) x0 = (uint32_t)(lo[0] - 2);
-   if (lo[1] - 2 > y0) y0 = (uint32_t)(lo[1] - 2);
-   if (hi[0] + 3 <= 0 || hi[1] + 3 <= 0)
-      return;
-   if (hi[0] + 3 < x1) x1 = (uint32_t)(hi[0] + 3);
-   if (hi[1] + 3 < y1) y1 = (uint32_t)(hi[1] + 3);
-   if (x1 <= x0 || y1 <= y0)
-      return;
+   job->tile_cover = true;
+   for (unsigned i = 0; i < job->draw_count; ++i) {
+      if (!rp_cover_draw(ps, &ps->qc[i], lookup, ctx)) {
+         job->tile_cover = false;
+         return;
+      }
+   }
    if (mf_perf_tracing())
-      mf_perf_trace("Q%u/b%u,%u,%u,%u", q->n, job->bb_x0, job->bb_y0, job->bb_x1, job->bb_y1);
-   job->bb_x0 = x0; job->bb_y0 = y0;
-   job->bb_x1 = x1; job->bb_y1 = y1;
+      mf_perf_trace("Q%u/b%u,%u,%u,%u", job->draw_count, job->bb_x0, job->bb_y0, job->bb_x1, job->bb_y1);
 }
 
 uint32_t

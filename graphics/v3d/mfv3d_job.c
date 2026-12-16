@@ -2290,6 +2290,12 @@ mf_job_end(struct mf_job *job, struct mf_submit_cl *submit)
    }
    if (cover && !ncover)
       emit_generic_tile_list(job, false); /* nothing to draw: the single supertile below */
+   /* General passes keep their normal load/store list. Only skip coordinates
+    * when every draw supplied a conservative mask for the same attachment. */
+   const bool sparse = job->general && job->tile_cover && job->render_bbox_only && all_load &&
+                       !job->has_zs && !job->msaa && nlayers == 1 && job->nrt == 1 &&
+                       job->draw_count && job->cover_draws == job->draw_count;
+   uint32_t emitted = 0, left = fw, top = fh, right = 0, bottom = 0;
    for (uint32_t l = 0; l < nlayers && !ncover; l++) {
       if (l) {
          mf_cl_emit(rcl, MULTICORE_RENDERING_TILE_LIST_SET_BASE, list) {
@@ -2299,11 +2305,33 @@ mf_job_end(struct mf_job *job, struct mf_submit_cl *submit)
       }
       for (uint32_t y = sy0; y < sy1; y++) {
          for (uint32_t x = sx0; x < sx1; x++) {
+            if (sparse) {
+               const uint32_t b = y * fw + x;
+               if (!(job->cover_touch[b / 32] & (1u << (b % 32))))
+                  continue;
+               if (x < left) left = x;
+               if (y < top) top = y;
+               if (x + 1 > right) right = x + 1;
+               if (y + 1 > bottom) bottom = y + 1;
+               ++emitted;
+            }
             mf_cl_emit(rcl, SUPERTILE_COORDINATES, coords) {
                coords.column_number_in_supertiles = x;
                coords.row_number_in_supertiles = y;
             }
          }
+      }
+   }
+   if (sparse) {
+      if (emitted) {
+         sx0 = left; sy0 = top; sx1 = right; sy1 = bottom;
+      } else {
+         /* Even a fully clipped job needs one coordinate. */
+         mf_cl_emit(rcl, SUPERTILE_COORDINATES, coords) {
+            coords.column_number_in_supertiles = sx0;
+            coords.row_number_in_supertiles = sy0;
+         }
+         sx1 = sx0 + 1; sy1 = sy0 + 1;
       }
    }
    mf_cl_emit(rcl, END_OF_RENDERING, end);
@@ -2321,7 +2349,7 @@ mf_job_end(struct mf_job *job, struct mf_submit_cl *submit)
          sy1 * h < job->height ? sy1 * h : job->height,
       };
    }
-   job->perf_st_emit = ncover ? ncover : (sx1 - sx0) * (sy1 - sy0) * nlayers;
+   job->perf_st_emit = ncover ? ncover : emitted ? emitted : (sx1 - sx0) * (sy1 - sy0) * nlayers;
    job->perf_st_grid = fw * fh * nlayers;
    submit->bcl_start = bcl_start;
    submit->bcl_end = bcl_end;
