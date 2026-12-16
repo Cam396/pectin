@@ -6449,6 +6449,16 @@ rp_predict_prim(const struct mfrp_pipeline *p, struct rp_key *key)
                                              : 0;
 }
 
+int
+mfrp_can_join(struct mfrp_pipeline *p)
+{
+   pthread_mutex_lock(&p->lock);
+   const bool ok = p->xlate == RP_X_DONE && p->qc_fixed_position &&
+                   p->vs.read_only && p->fs.read_only && !p->vs.tex_mask && !p->fs.tex_mask;
+   pthread_mutex_unlock(&p->lock);
+   return ok;
+}
+
 /* Whether the variant a draw with 'st' needs is compiled (1), still being or
  * waiting to be compiled (0: its compile is queued now if nobody started it),
  * or failed to compile (-1, the reason in err). A caller that must not wait

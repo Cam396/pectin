@@ -6470,7 +6470,7 @@ static BOOL rv_tile_dispatch(PectinV3DComputeCommandEncoder *ce, PectinV3DRender
 static BOOL rv_ws_air_draw(PectinV3DRenderCommandEncoder *e, PectinV3DRenderPipelineState *pso, NSUInteger pt,
                            NSUInteger vstart, NSUInteger cnt, BOOL indexed, id ibObj, NSUInteger ibo,
                            NSUInteger it, NSInteger bv, BOOL dynamicShader);
-static int rv_ws_air_allows(PectinV3DRenderPipelineState *pso, BOOL dynamicShader);
+static int rv_ws_air_allows(PectinV3DRenderCommandEncoder *e, PectinV3DRenderPipelineState *pso, BOOL dynamicShader);
 static void rv_ws_air_pass_end(PectinV3DRenderCommandEncoder *e);
 @implementation PectinV3DRenderCommandEncoder
 static inline const uint8_t *rv_enc_vbuf(PectinV3DRenderCommandEncoder *e, NSUInteger idx, NSUInteger *len) {
@@ -6503,7 +6503,7 @@ static inline const uint8_t *rv_enc_vbuf(PectinV3DRenderCommandEncoder *e, NSUIn
         }
     }
     const BOOL dynamicShader = fragment_requires_air(fc, fcl);
-    const BOOL air = pso && pso->_rvAirState > 0 && gRvForceLegacy != 1 && pt <= 4u && rv_ws_air_allows(pso, dynamicShader);
+    const BOOL air = pso && pso->_rvAirState > 0 && gRvForceLegacy != 1 && pt <= 4u && rv_ws_air_allows(self, pso, dynamicShader);
     if (!air) {
         rv_ws_air_pass_end(self);
         mfrp_desktop_barrier();  /* hand-drawn and CPU paths have no AIR resource list */
@@ -12178,10 +12178,23 @@ static void rv_ws_air_make(PectinV3DRenderPipelineState *pso) {
 }
 /* whether the current AIR level runs this pipeline from its AIR (2z5: checked at every draw, so
  * the switches apply to pipelines made before they changed) */
-static int rv_ws_air_allows(PectinV3DRenderPipelineState *pso, BOOL dynamicShader) {
+static int rv_ws_air_allows(PectinV3DRenderCommandEncoder *e, PectinV3DRenderPipelineState *pso, BOOL dynamicShader) {
     const int m = rv_ws_air_mode();
     const RvWsAir *w = (const RvWsAir *)pso->_rvAir;
-    return m == 2 || (m == 1 && w && (w->glass || w->needsShader || dynamicShader));
+    if (m == 2) return 1;
+    if (m != 1 || !w) return 0;
+    if (w->glass || w->needsShader || dynamicShader) return 1;
+
+    /* A solid fill or procedural rim between two translated draws can
+     * stay in tile memory. Don't start a new pass, copy a texture, or
+     * compile synchronously for this optimization. */
+    if (!e->_airPass || e->_airDst != e->_colorTex || e->_airDraws >= 16 ||
+        pso->_rvVs != RV_VS_QC_SPC ||
+        !(pso->_rvFs == RV_FS_COLOR ||
+          (pso->_rvFs == RV_FS_QC && pso->_rvTexFn == RV_TF_RIM && pso->_rvQcIn0 == RV_IN_REF)))
+        return 0;
+    if (pso->_rvAirState == 1) rv_ws_air_make(pso);
+    return pso->_rvAirState == 2 && mfrp_can_join(pso->_mfrp);
 }
 /* WindowServer pipeline creation: the QuartzCore AIR + descriptor state of a pass the AIR path
  * runs, and its mfrp pipeline (compiled in the background from here on). */

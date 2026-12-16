@@ -401,6 +401,8 @@ int mfrp_draw(struct mfrp_pass *pass, const struct mfrp_draw_state *st, const st
  * started it), -1 it cannot be (err says why). For callers that must not block on a cold
  * compile. */
 int mfrp_draw_ready(const struct mfrp_draw_state *st, char *err, size_t err_size);
+/* A translated fixed-position draw with no sampled textures or shader stores. */
+int mfrp_can_join(struct mfrp_pipeline *pipeline);
 /* A colour attachment's store action set while the pass is encoded (setColorStoreAction:atIndex:,
  * for MTLStoreActionUnknown): store the samples / the resolve. 0 and a message if the pass does
  * not have that attachment or it has no resolve texture. */

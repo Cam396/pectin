@@ -194,6 +194,29 @@ static void desktop(void)
    g_kio_used = NULL;
 }
 
+static void joining(void)
+{
+   struct mfrp_pipeline p = {0};
+   pthread_mutex_init(&p.lock, NULL);
+   p.vs.read_only = p.fs.read_only = true;
+   p.xlate = RP_X_DONE;
+   CHECK(!mfrp_can_join(&p));
+   p.qc_fixed_position = true;
+   CHECK(mfrp_can_join(&p));
+   p.fs.tex_mask = 8;
+   CHECK(!mfrp_can_join(&p));
+   p.fs.tex_mask = 0;
+   p.vs.tex_mask = 1;
+   CHECK(!mfrp_can_join(&p));
+   p.vs.tex_mask = 0;
+   p.fs.read_only = false;
+   CHECK(!mfrp_can_join(&p));
+   p.fs.read_only = true;
+   p.xlate = RP_X_PENDING;
+   CHECK(!mfrp_can_join(&p));
+   pthread_mutex_destroy(&p.lock);
+}
+
 static const void *unmapped(void *ctx, uint32_t handle, uint32_t va, size_t *size)
 {
    return NULL;
@@ -263,6 +286,7 @@ int main(void)
    CHECK(mf_device_init(&g_dev, &mf_offline_ops, &gpu));
    g_ok = true;
    separated_triangles();
+   joining();
    dependencies();
    readers();
    desktop();
