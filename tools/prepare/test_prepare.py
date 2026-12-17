@@ -131,6 +131,7 @@ class Tests(unittest.TestCase):
         profile = (prepare.ROOT / "config/config.txt").read_text().splitlines()
         boards = ("[board-type=0x17]", "[pi500]", "[cm5]")
         common = ["kernel=kernel_2712.img", "kernel_address=0x80000", "uart_2ndstage=0",
+                  "framebuffer_depth=32", "framebuffer_ignore_alpha=1",
                   "pciex4_reset=0", "dtparam=pciex1", "pciex1_reset=0"]
         for board in boards:
             with self.subTest(board=board):

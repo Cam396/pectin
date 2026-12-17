@@ -1001,15 +1001,23 @@ mbox_cp:
     ldr     w1, [x21, #20]            /* actual physical width */
     ldr     w2, [x21, #24]            /* actual physical height */
     cbz     w26, fb_alloc_retry
-    cbz     w27, fb_alloc_retry
     cbz     w1, fb_alloc_retry
     cbz     w2, fb_alloc_retry
-    uxtw    x26, w26
-    uxtw    x27, w27
+    /* The 500+ can report depth 32 with a 16-bit pitch. */
+    ldr     w3, [x21, #80]           /* depth */
+    cmp     w3, #32
+    b.ne    fb_alloc_retry
+    tst     w27, #3
+    b.ne    fb_alloc_retry
+    cmp     x27, x1, lsl #2
+    b.lo    fb_alloc_retry
+    umull   x0, w2, w27
+    ldr     w3, [x21, #116]          /* allocated bytes */
+    cmp     x0, x3
+    b.hi    fb_alloc_retry
     uxtw    x22, w1
     uxtw    x23, w2
     /* Ensure FB does not collide with EL2 stub @ 0x40080000 */
-    mul     x0, x23, x27
     add     x0, x26, x0
     ldr     x1, =0x40000000
     cmp     x0, x1
