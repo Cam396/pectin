@@ -65,7 +65,7 @@ For a fresh installation, run `./pectin-prepare` on an Apple silicon Mac with a 
 
 For an existing installation, follow the [runtime build guide](docs/runtime.md).
 
-[40-pin header and pinout](docs/header.md) · [Cooling and fan control](docs/cooling.md) · [Developer tools](tools/README.md) · [Acknowledgments](ACKNOWLEDGMENTS.md)
+[40-pin header and pinout](docs/header.md) · [UART debugging](docs/uart.md) · [Cooling and fan control](docs/cooling.md) · [Developer tools](tools/README.md) · [Acknowledgments](ACKNOWLEDGMENTS.md)
 
 ## License
 

@@ -25,7 +25,7 @@ fw() {  # fw <name> <boot-mode> <bootargs>: firmware FDT as handed to the kernel
   dtc -q -I dts -O dtb -o "$W/$1.dtb" "$W/$1.dts" || exit 1
 }
 FWARGS="reboot=w coherent_pool=1M 8250.nr_uarts=1 pci=pcie_bus_safe cgroup_disable=memory numa_policy=interleave nvme.max_host_mem_size_mb=0"
-fw usb-rec 4 "$FWARGS  root=PARTUUID=$ROOT"
+fw usb-rec 4 "$FWARGS  console=ttyAMA10,115200 quiet root=PARTUUID=$ROOT"
 fw sd-rec 1 "$FWARGS root=PARTUUID=$ROOT"
 fw nvme-rec 6 "$FWARGS root=PARTUUID=$ROOT"
 fw usb-norec 4 "$FWARGS "
