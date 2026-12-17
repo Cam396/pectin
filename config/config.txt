@@ -51,3 +51,6 @@ pciex4_reset=0
 # External PCIe x1 | Enable NVMe and request no reset at startup.
 dtparam=pciex1
 pciex1_reset=0
+
+# Optional PCIe Gen 3 (may be unstable)
+#dtparam=pciex1_gen=3
