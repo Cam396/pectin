@@ -45,6 +45,10 @@ dtparam=spi=on
 kernel=kernel_2712.img
 kernel_address=0x80000
 
+# Stage 1 and the macOS console use opaque 32-bit pixels.
+framebuffer_depth=32
+framebuffer_ignore_alpha=1
+
 # Internal PCIe x4 | Keep RP1 active for USB, Ethernet and GPIO.
 pciex4_reset=0
 

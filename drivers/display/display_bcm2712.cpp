@@ -25,8 +25,6 @@ namespace pectin::display {
 
 namespace {
 
-// Keep the physical boot record used by IOBootFramebuffer intact. Graphics
-// mode updates the running console without replacing that record.
 inline constexpr uint32_t kPEGraphicsMode = 1u;
 inline constexpr uint32_t kProvInstanceSize = 0x180u;
 inline constexpr uint32_t kMfbInstanceSize  = 0x2000u;
@@ -667,7 +665,6 @@ bool alloc_vc_fb_safe(uint32_t w, uint32_t h, mbox::FramebufferInfo &fbi) noexce
     return true;
 }
 
-// Read the live console only while the firmware still owns the primary.
 bool prepare_boot_frame(const DisplayState &d, scanout::Canvas target) noexcept {
     const auto &fb = d.fb;
     const uint64_t bytes = uint64_t(fb.stride) * fb.height;
@@ -733,8 +730,6 @@ bool kms_apply_mode(DisplayState &d, const mbox::EdidTiming &timing,
         target_desc = next_fb.desc;
     }
 
-    // Both preallocated and on-demand DMA regions start black. Finish painting
-    // before set_mode disables the old output and arms the new HVS list.
     if (change == ModeChange::AdoptStage1) {
         auto *pixels = static_cast<uint8_t *>(kpi_IOBufferMemoryDescriptor_getBytesNoCopy(target_desc));
         const bool copied = prepare_boot_frame(d, {pixels, timing.width, timing.height, stride});
@@ -2255,8 +2250,7 @@ bool register_display() noexcept {
         vid.v_depth    = static_cast<unsigned long>(fbi.depth);
         vid.v_display  = 1ul; /* kPEGraphicsMode */
         vid.v_length   = static_cast<unsigned long>(fbi.size);
-        // After VM startup initialize_screen requires bit 0 for a physical
-        // address. Keep the untagged address for the I/O memory descriptor.
+        // XNU initialize_screen uses bit 0 to identify a physical address after VM startup.
         auto console = vid;
         console.v_baseAddr |= 1ul;
         kpi_IOPlatformExpert_setConsoleInfo(platform, &console, kPEGraphicsMode);
@@ -2468,8 +2462,6 @@ bool register_display() noexcept {
                     g_boot_scanouts[g_primary.port].fb = g_primary.fb;
                 }
                 mem_zero(&vid, sizeof(vid));
-                // KMS already has a kernel mapping. An untagged physical
-                // address would be treated as a virtual pointer by XNU.
                 vid.v_baseAddr = reinterpret_cast<uintptr_t>(g_primary.fb_pixels);
                 vid.v_rowBytes = static_cast<unsigned long>(g_primary.fb.stride);
                 vid.v_width    = static_cast<unsigned long>(g_primary.fb.width);

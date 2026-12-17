@@ -109,13 +109,11 @@ After startup, check that Finder loads, the intended system disk is active and t
 
 ### Checking the boot display
 
-[Stage 1](../kernel/pack.py) draws the logo in the firmware framebuffer. The [display driver](../drivers/display/display_bcm2712.cpp) can switch the primary HDMI output to a new buffer even at the same resolution when a second port is on standby. The new buffer starts black. Before switching, the driver copies the center of the live boot frame at its original pixel size. This costs one copy at startup and keeps the image independent of the selected display timing. Later mode changes and hot-plug events leave drawing to macOS.
+When upgrading an existing BOOT partition, keep `framebuffer_depth=32` and `framebuffer_ignore_alpha=1` from [config.txt](../config/config.txt). These [firmware settings](https://www.raspberrypi.com/documentation/computers/legacy_config_txt.html#framebuffer_depth) double the framebuffer size compared with 16-bit pixels. On a Pi 500+ at 1920×1080, the [mailbox](https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface) reported 32-bit pixels with only 3840 bytes per row. Stage 1 and the driver check the pitch and allocation before writing.
 
-The [running XNU console](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/console/video_console.c) accepts a mapped address after VM startup. A physical address requires bit 0 set. The driver gives the console its existing kernel mapping for the new buffer and keeps the physical boot record used by [IOBootFramebuffer](https://github.com/apple-oss-distributions/IOGraphics/blob/main/IOGraphicsFamily/IOBootFramebuffer.cpp) separate.
+The first native HDMI mode can change the framebuffer even at the same resolution. The driver copies the live Stage 1 frame once, centered at its original size, so the boot image survives until macOS draws. The [XNU console](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/console/video_console.c) receives a kernel mapping. [IOBootFramebuffer](https://github.com/apple-oss-distributions/IOGraphics/blob/main/IOGraphicsFamily/IOBootFramebuffer.cpp) uses the physical boot record.
 
-To investigate a black screen, record the monitor, port and signal timing before and after the switch. Time the last visible logo, any interval without HDMI sync, the first visible frame after sync and the arrival of the login screen or desktop. A monitor can briefly lose sync while HDMI restarts. A stable signal showing black pixels is a separate observation.
-
-For a diagnostic run, compare the [verbose UART log](uart.md) with the recording. The `boot frame` line reports the source and destination sizes. `copied=1` confirms the memory copy. `Native KMS boot mode active` confirms that the driver completed the switch. Neither establishes when the monitor displayed a frame. Repeat at matching and differing resolutions, then check a mode change in System Settings.
+Compare `boot frame` and `Native KMS boot mode active` in the [UART log](uart.md) with the display. HDMI may briefly lose sync. On the Pi 500+ at 1080p60 (26B131), macOS took about 30 seconds to present its first frame after the switch. During that interval the monitor previously showed black. With `copied=1`, it showed the pectin logo until the Apple logo appeared.
 
 ## Common build problems
 

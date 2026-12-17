@@ -6,8 +6,7 @@
 
 namespace pectin::display {
 
-// Stage 1 centers its image in a black BGRA frame. Preserve the same pixel
-// scale when the primary switches to a fresh, zeroed KMS allocation.
+// Align pixel centers without scaling. DMA allocation has already cleared the margins.
 inline bool copy_boot_frame(scanout::Image source, scanout::Canvas target) noexcept {
     const auto w = source.width < target.width ? source.width : target.width;
     const auto h = source.height < target.height ? source.height : target.height;
