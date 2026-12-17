@@ -1,4 +1,5 @@
 #include "controller.hpp"
+#include "host_memory.hpp"
 #include "identify.hpp"
 #include "smart.hpp"
 #include <cassert>
@@ -170,11 +171,14 @@ static void reports() {
     bytes[276] = 3;
     bytes[520] = 4;
     bytes[525] = 1;
+    bytes[333] = 1;
+    bytes[336] = 8;
     page.controller(info);
     assert(!strcmp(info.serial, " S1") && !strcmp(info.firmware, "R"));
     assert(strlen(info.model) == 40 && info.model[1] == ' ');
     assert(info.supports_vwc && info.supports_trim);
     assert(info.hmpre_pages == 512 && info.hmmin_pages == 3);
+    assert(info.hmminds_pages == 256 && info.hmmaxd == 8);
     assert(info.max_transfer_bytes == 8192);
     for (unsigned mdts = 0; mdts <= 255; ++mdts) {
         bytes[77] = mdts;
@@ -322,7 +326,38 @@ static void completion_policy() {
     }
 }
 
+static void host_memory_buffer() {
+    constexpr uint64_t mib = 1 << 20;
+    const auto enable = host_memory(host_memory_enable | host_memory_return, 32768,
+                                    0x1122334455667010ULL, 3);
+    constexpr uint32_t expected[] = {9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0d, 3, 32768,
+                                     0x55667010, 0x11223344, 3};
+    assert(!memcmp(&enable, expected, sizeof enable));
+
+    // Phison E13 (DRAM-less): HMPRE 69836 pages, capped like Linux at 128 MiB.
+    auto plan = plan_host_memory(69836, 0, 0, 0, host_memory_default_cap);
+    assert(plan.target == 128 * mib && plan.minimum == 0 && plan.entries == 256);
+    assert(plan.largest == 4 * mib && plan.smallest == 8192);
+    assert(host_memory_usable(4096, plan) && !host_memory_usable(0, plan));
+    // Below the cap the preferred size wins, and chunks shrink to fit it.
+    plan = plan_host_memory(512, 256, 0, 0, host_memory_default_cap);
+    assert(plan.target == 2 * mib && plan.minimum == mib && plan.largest == 2 * mib);
+    assert(!host_memory_usable(mib - 4096, plan) && host_memory_usable(mib, plan));
+    // HMMINDS raises the smallest chunk and HMMAXD limits the descriptors.
+    plan = plan_host_memory(16384, 0, 512, 8, host_memory_default_cap);
+    assert(plan.smallest == 2 * mib && plan.largest == 4 * mib && plan.entries == 8);
+    plan = plan_host_memory(16384, 0, 2048, 0, host_memory_default_cap);
+    assert(plan.smallest == 8 * mib && plan.largest == 8 * mib);
+    // Nothing to offer: no request, disabled by the cap, or HMMIN above the cap.
+    assert(!plan_host_memory(0, 0, 0, 0, host_memory_default_cap).target);
+    assert(!plan_host_memory(69836, 0, 0, 0, 0).target);
+    assert(!plan_host_memory(69836, 65536, 0, 0, host_memory_default_cap).target);
+    assert(!plan_host_memory(4, 0, 8, 0, host_memory_default_cap).target);
+    assert(plan_host_memory(69836, 0, 0, 0, 64 * mib + 100).target == 64 * mib);
+}
+
 int main() {
+    host_memory_buffer();
     smart_requests();
     smart_sampling();
     completion_policy();

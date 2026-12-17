@@ -70,4 +70,52 @@ private:
     }
 };
 
+// Contiguous memory that only a device reads and writes, such as an NVMe
+// host memory buffer. The CPU never accesses it after allocation, so it
+// needs no uncached alias. The cached copy is zeroed and cleaned once so
+// no dirty line can later be written back over device data.
+struct DeviceDmaRegion {
+    IOBufferMemoryDescriptor *desc{};
+    uint64_t phys{};
+    size_t size_bytes{};
+
+    void release() noexcept {
+        if (desc) {
+            kpi_IOGeneralMemoryDescriptor_complete(reinterpret_cast<IOMemoryDescriptor *>(desc),
+                                                   kIODirectionInOut);
+            kpi_OSObject_release(reinterpret_cast<const OSObject *>(desc));
+        }
+        *this = {};
+    }
+
+    bool alloc(size_t bytes, size_t alignment = 4096) noexcept {
+        release();
+        constexpr size_t mask = 4095;
+        if (!bytes || (bytes & mask)) return false;
+        constexpr IOOptionBits contiguous = 0x10;
+        auto *storage = kpi_IOBufferMemoryDescriptor_withOptions(
+            contiguous | kIODirectionInOut, bytes, alignment);
+        if (!storage) return false;
+        auto *memory = reinterpret_cast<IOMemoryDescriptor *>(storage);
+        if (kpi_IOGeneralMemoryDescriptor_prepare(memory, kIODirectionInOut) != kIOReturnSuccess) {
+            kpi_OSObject_release(reinterpret_cast<const OSObject *>(storage));
+            return false;
+        }
+        desc = storage;
+        IOByteCount span = 0;
+        const auto address = kpi_IOGeneralMemoryDescriptor_getPhysicalSegment(memory, 0, &span, 0);
+        auto *cached = kpi_IOBufferMemoryDescriptor_getBytesNoCopy(storage);
+        if (!address || span < bytes || !cached) {
+            release();
+            return false;
+        }
+        mem_zero(cached, bytes);
+        cpu_cache_clean_inv(cached, bytes);
+        __asm__ volatile ("dsb sy" ::: "memory");
+        phys = address;
+        size_bytes = bytes;
+        return true;
+    }
+};
+
 } // namespace pectin::platform
