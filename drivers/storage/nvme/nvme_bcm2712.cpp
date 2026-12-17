@@ -8,6 +8,7 @@
 
 #include "nvme_bcm2712.hpp"
 #include "controller.hpp"
+#include "host_memory.hpp"
 #include "smart.hpp"
 #include "platform.hpp"
 #include "nvstore_ean.hpp"
@@ -102,6 +103,24 @@ struct QueuePair {
     }
 };
 
+// Host memory buffer chunks stay allocated for the life of the driver.
+// Free them only while the controller is not using them.
+struct HostMemory {
+    platform::UncachedDmaRegion list;
+    platform::DeviceDmaRegion chunks[protocol::host_memory_entries];
+    uint32_t count;
+    uint64_t bytes;
+    bool enabled;
+
+    void release() noexcept {
+        for (uint32_t i = 0; i < count; ++i) chunks[i].release();
+        list.release();
+        count = 0;
+        bytes = 0;
+        enabled = false;
+    }
+};
+
 struct NvmeDriver {
     bool online;
     bool needs_reset; /* a command timed out or completed out of order: queues are out of sync */
@@ -114,6 +133,7 @@ struct NvmeDriver {
     QueuePair io_q;
     platform::UncachedDmaRegion scratch_dma;
     platform::UncachedDmaRegion prp_list_dma;
+    HostMemory hmb;
     ControllerInfo info;
     // Keep Identify responses from initial discovery. The DMA buffer is
     // subsequently reused for disk I/O and must never be exposed to a client.
@@ -243,6 +263,8 @@ void cleanup_driver(NvmeDriver *drv) noexcept {
     drv->admin_q.release();
     drv->prp_list_dma.release();
     drv->scratch_dma.release();
+    // Callers clean up only before the buffer is offered to the controller.
+    if (!drv->hmb.enabled) drv->hmb.release();
     if (drv->lock) {
         kpi_IOLockFree(drv->lock);
         drv->lock = nullptr;
@@ -261,6 +283,64 @@ protocol::Outcome issue_locked(NvmeDriver &d, QueuePair &q, const protocol::Comm
 
 bool admin_command(NvmeDriver &d, const protocol::Command &cmd, uint64_t timeout_us) noexcept {
     return issue_locked(d, d.admin_q, cmd, timeout_us) == protocol::Outcome::success;
+}
+
+/* Offer the allocated host memory buffer. After a controller reset, MR tells
+ * the controller that the same buffer returns with its contents intact. */
+bool enable_host_memory(NvmeDriver &d, bool returning) noexcept {
+    auto &hmb = d.hmb;
+    if (!hmb.count) return false;
+    const uint32_t flags = protocol::host_memory_enable | (returning ? protocol::host_memory_return : 0u);
+    const auto list = platform::phys_to_bcm2712_dma(hmb.list.phys);
+    const auto pages = static_cast<uint32_t>(hmb.bytes / protocol::page_size);
+    hmb.enabled = admin_command(d, protocol::host_memory(flags, pages, list, hmb.count), 1000000ULL);
+    return hmb.enabled;
+}
+
+/* Allocate up to the planned size in the largest chunks available, halving
+ * the chunk size when contiguous memory runs short. */
+void setup_host_memory(NvmeDriver &d) noexcept {
+    const auto &info = d.info;
+    uint32_t cap_mb = static_cast<uint32_t>(protocol::host_memory_default_cap >> 20);
+    (void)kpi_PE_parse_boot_argn("pectin_nvme_hmb_mb", &cap_mb, sizeof(cap_mb));
+    const auto plan = protocol::plan_host_memory(info.hmpre_pages, info.hmmin_pages, info.hmminds_pages,
+                                                 info.hmmaxd, uint64_t(cap_mb) << 20);
+    if (!plan.target) {
+        if (info.hmpre_pages)
+            klog("[pectin:nvme] HMB not offered (preferred %u pages, minimum %u, cap %u MiB)\n",
+                 info.hmpre_pages, info.hmmin_pages, cap_mb);
+        return;
+    }
+    auto &hmb = d.hmb;
+    if (!hmb.list.alloc(protocol::page_size, protocol::page_size)) return;
+    for (uint64_t chunk = plan.largest; chunk >= plan.smallest; chunk /= 2) {
+        while (hmb.bytes < plan.target && hmb.count < plan.entries) {
+            const uint64_t remaining = plan.target - hmb.bytes;
+            const uint64_t size = remaining < chunk ? remaining : chunk;
+            if (size < plan.smallest) break;
+            auto &region = hmb.chunks[hmb.count];
+            if (!region.alloc(static_cast<size_t>(size), protocol::page_size)) break;
+            auto *entry = hmb.list.as<volatile protocol::HostMemoryEntry>() + hmb.count;
+            entry->address = platform::phys_to_bcm2712_dma(region.phys);
+            entry->pages = static_cast<uint32_t>(size / protocol::page_size);
+            entry->reserved = 0;
+            hmb.bytes += size;
+            ++hmb.count;
+        }
+        if (hmb.bytes >= plan.target || protocol::host_memory_usable(hmb.bytes, plan)) break;
+        for (uint32_t i = 0; i < hmb.count; ++i) hmb.chunks[i].release();
+        hmb.count = 0;
+        hmb.bytes = 0;
+    }
+    platform::dsb_st();
+    if (!protocol::host_memory_usable(hmb.bytes, plan) || !enable_host_memory(d, false)) {
+        klog("[pectin:nvme] HMB unavailable (%llu of %llu MiB allocated)\n", hmb.bytes >> 20, plan.target >> 20);
+        hmb.release();
+        return;
+    }
+    d.info.hmb_bytes = hmb.bytes;
+    klog("[pectin:nvme] HMB enabled: %llu MiB in %u descriptors (preferred %llu MiB)\n", hmb.bytes >> 20,
+         hmb.count, (uint64_t(info.hmpre_pages) * protocol::page_size) >> 20);
 }
 
 bool enable_controller_and_create_ioq(NvmeDriver &driver) noexcept {
@@ -283,7 +363,8 @@ bool enable_controller_and_create_ioq(NvmeDriver &driver) noexcept {
 bool nvme_recover_controller_locked(NvmeDriver &d) noexcept {
     ++d.resets;
     klog("[pectin:nvme] Controller timeout/CFS detected; executing reset recovery #%u\n", d.resets);
-    const bool ok = enable_controller_and_create_ioq(d);
+    // A controller reset disables the host memory buffer. Return the same one.
+    const bool ok = enable_controller_and_create_ioq(d) && (!d.hmb.count || enable_host_memory(d, true));
     if (!ok) {
         d.online = false;
         d.info.online = false;
@@ -334,29 +415,43 @@ bool nvme_identify_and_smart(NvmeDriver &d) noexcept {
     return true;
 }
 
-/* Explicit ARM64 cache maintenance on host block buffer before WRITE and after READ. */
-void cache_sync_md_slice(IOMemoryDescriptor *md, uint64_t offset, uint64_t bytes) noexcept {
-    if (!md || bytes == 0ULL) return;
-    IOMemoryMap *mp = kpi_IOMemoryDescriptor_map(md, 0u);
-    if (!mp) return;
-    const uintptr_t va = kpi_IOMemoryMap_getVirtualAddress(mp);
-    const uint64_t md_len = kpi_IOMemoryDescriptor_getLength(md);
-    if (va != 0u && offset < md_len) {
-        const uint64_t avail = md_len - offset;
-        const size_t sync_len = static_cast<size_t>(bytes < avail ? bytes : avail);
-        cpu_cache_clean_inv(reinterpret_cast<void *>(va + static_cast<uintptr_t>(offset)), sync_len);
-    }
-    kpi_OSObject_release(reinterpret_cast<const OSObject *>(mp));
-}
+/* Kernel mapping of a block request's buffer for ARM64 cache maintenance.
+ * Map the descriptor once per request, not once per controller transfer:
+ * the cluster layer sends writes of up to 64 MiB, and mapping the whole
+ * descriptor for each 128 KiB command dominated the write path. */
+struct BufferMapping {
+    IOMemoryMap *map{};
+    uintptr_t va{};
+    uint64_t length{};
 
-bool nvme_rw_chunk_locked(NvmeDriver &d, IOMemoryDescriptor *md, uint64_t md_offset, uint64_t lba,
-                          uint32_t nblocks, bool is_write) noexcept {
+    explicit BufferMapping(IOMemoryDescriptor *md) noexcept {
+        if (!md || !(map = kpi_IOMemoryDescriptor_map(md, 0u))) return;
+        va = kpi_IOMemoryMap_getVirtualAddress(map);
+        length = va ? kpi_IOMemoryDescriptor_getLength(md) : 0u;
+    }
+    ~BufferMapping() {
+        if (map) kpi_OSObject_release(reinterpret_cast<const OSObject *>(map));
+    }
+    BufferMapping(const BufferMapping &) = delete;
+    BufferMapping &operator=(const BufferMapping &) = delete;
+
+    /* Clean dirty lines before DMA WRITE, or evict stale lines around DMA READ. */
+    void sync(uint64_t offset, uint64_t bytes) const noexcept {
+        if (!va || bytes == 0u || offset >= length) return;
+        const uint64_t avail = length - offset;
+        cpu_cache_clean_inv(reinterpret_cast<void *>(va + static_cast<uintptr_t>(offset)),
+                            static_cast<size_t>(bytes < avail ? bytes : avail));
+    }
+};
+
+bool nvme_rw_chunk_locked(NvmeDriver &d, IOMemoryDescriptor *md, const BufferMapping &mapping,
+                          uint64_t md_offset, uint64_t lba, uint32_t nblocks, bool is_write) noexcept {
     if (nblocks == 0u || lba >= d.info.total_blocks || nblocks > (d.info.total_blocks - lba)) return false;
     const uint64_t total_bytes = static_cast<uint64_t>(nblocks) * d.info.sector_bytes;
     if (total_bytes > d.info.max_transfer_bytes) return false;
 
     /* Flush dirty CPU lines before DMA WRITE (or evict stale lines before DMA READ) */
-    cache_sync_md_slice(md, md_offset, total_bytes);
+    mapping.sync(md_offset, total_bytes);
 
     protocol::Pages pages{d.prp_list_dma.as<volatile uint64_t>()};
     for (uint64_t offset = 0; offset < total_bytes;) {
@@ -375,9 +470,7 @@ bool nvme_rw_chunk_locked(NvmeDriver &d, IOMemoryDescriptor *md, uint64_t md_off
     const auto io = protocol::transfer(is_write, lba, nblocks, pages.first, pages.second(list));
 
     const bool ok = submit_io_cmd_locked(d, io);
-    if (!is_write) {
-        cache_sync_md_slice(md, md_offset, total_bytes);
-    }
+    if (!is_write) mapping.sync(md_offset, total_bytes);
     if (ok) {
         if (is_write) {
             ++d.write_ops;
@@ -562,10 +655,12 @@ IOReturn blk_doAsyncReadWrite(void *, IOMemoryDescriptor *buffer, uint64_t block
 
     storage::Progress result;
     {
+        const BufferMapping mapping(buffer);
         platform::ScopedIoLock guard(g_nvme->lock);
         result = storage::issue(block, nblks, g_nvme->info.sector_bytes, max_blks_per_cmd,
                                 [&](storage::Chunk chunk) {
-            return nvme_rw_chunk_locked(*g_nvme, buffer, chunk.offset, chunk.lba, chunk.blocks, is_write);
+            return nvme_rw_chunk_locked(*g_nvme, buffer, mapping, chunk.offset, chunk.lba, chunk.blocks,
+                                        is_write);
         });
     }
     complete_storage(completion, result.complete ? kIOReturnSuccess : kIOReturnIOError, result.bytes);
@@ -902,17 +997,19 @@ bool register_nvme() noexcept {
         cleanup_driver(drv);
         return false;
     }
+    setup_host_memory(*drv);
 
     drv->online = true;
     drv->info.online = true;
     g_nvme = drv;
 
-    klog("[pectin:nvme] Online! PCIe1 Gen%u x%u %04x:%04x '%s' fw=%s %llu blks x %uB (%llu MiB) TRIM=%u HMB=%u "
+    klog("[pectin:nvme] Online! PCIe1 Gen%u x%u %04x:%04x '%s' fw=%s %llu blks x %uB (%llu MiB) TRIM=%u HMB=%u/%u "
          "SMART=%u temp=%uC\n",
          drv->info.pcie_gen, drv->info.pcie_width, drv->info.vendor_id, drv->info.device_id, drv->info.model,
          drv->info.firmware, drv->info.total_blocks, drv->info.sector_bytes,
          (drv->info.total_blocks * drv->info.sector_bytes) >> 20, drv->info.supports_trim ? 1u : 0u,
-         drv->info.hmpre_pages, drv->info.smart.valid ? 1u : 0u,
+         static_cast<uint32_t>(drv->info.hmb_bytes / protocol::page_size), drv->info.hmpre_pages,
+         drv->info.smart.valid ? 1u : 0u,
          drv->info.smart.temperature_k > 273u ? (drv->info.smart.temperature_k - 273u) : 0u);
 
     const int pci_krc = kpi_OSKextLoadKextWithIdentifier("com.apple.iokit.IOPCIFamily");
@@ -1021,6 +1118,7 @@ bool register_nvme() noexcept {
     kpi_IORegistryEntry_setPropU64(prov, "IOPCIExpressLinkStatus", drv->info.link_status, 32u);
     kpi_IORegistryEntry_setPropU64(prov, "PCIeLinkGen", drv->info.pcie_gen, 32u);
     kpi_IORegistryEntry_setPropU64(prov, "HMBPreferredPages", drv->info.hmpre_pages, 32u);
+    kpi_IORegistryEntry_setPropU64(prov, "HMBAllocatedPages", drv->info.hmb_bytes / protocol::page_size, 32u);
     kpi_IORegistryEntry_setPropU64(
         prov, "SMARTTemperatureC",
         drv->info.smart.temperature_k > 273u ? (drv->info.smart.temperature_k - 273u) : 0u, 32u);

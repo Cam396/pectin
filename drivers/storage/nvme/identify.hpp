@@ -34,6 +34,9 @@ struct ControllerInfo {
     uint32_t max_transfer_bytes;
     uint32_t hmpre_pages;
     uint32_t hmmin_pages;
+    uint32_t hmminds_pages;
+    uint16_t hmmaxd;
+    uint64_t hmb_bytes;
     bool supports_trim;
     bool supports_vwc;
     char model[41];
@@ -76,6 +79,8 @@ struct Report {
         text(64, result.firmware);
         result.hmpre_pages = little<uint32_t>(272);
         result.hmmin_pages = little<uint32_t>(276);
+        result.hmminds_pages = little<uint32_t>(332);
+        result.hmmaxd = little<uint16_t>(336);
         result.supports_trim = (little<uint16_t>(520) & 4) != 0;
         result.supports_vwc = (bytes[525] & 1) != 0;
         result.max_transfer_bytes = protocol::transfer_limit(bytes[77]);
