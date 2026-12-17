@@ -1,15 +1,10 @@
-# pectin | Serial logging
+# pectin | UART logging (115200 baud, 8N1)
 [all]
-# Firmware logs (1 = on, 0 = off)
-uart_2ndstage=1
+# Firmware logs (0 = off, 1 = on)
+uart_2ndstage=0
 
-# macOS logs in cmdline.txt
-# Keep console=serial0,115200 for verbose logs. Add quiet for brief logs.
-# Remove the console option to stop macOS logs. Keep root=PARTUUID unchanged.
-
-# GPIO console wiring (40-pin header)
-# Pin 6 = GND, pin 8 = TX (GPIO14), pin 10 = RX (GPIO15)
-# Use 115200 baud, 8N1, no flow control. Check that both GPIOs are free.
+# For verbose macOS logs, remove only "quiet" from cmdline.txt.
+# Unmount BOOT before restarting. See docs/uart.md.
 
 # Raspberry Pi 5 only (excludes Compute Module 5, 500 and 500+)
 [board-type=0x17]

@@ -67,7 +67,7 @@ Insert the SD card into the Pi, connect the USB drive, or move an NVMe SSD from 
 - [config.txt](../../config/config.txt) is copied to BOOT unchanged. [Firmware model filters](https://www.raspberrypi.com/documentation/computers/config_txt.html#model-filters) select the board settings. External PCIe is enabled on every board. The standard Pi 5 also enables UART0, I²C1 and SPI0 for apps.
 - [cmdline.txt](../../config/cmdline.txt) is a template for new drives. The installer replaces `{root_uuid}` with the GPT partition UUID of the new macOS partition. Keep the installed `root=PARTUUID=…` on the same line when editing this file.
 
-[Serial diagnostics](../../docs/header.md#serial) default to verbose output on UART10. To use the GPIO header, follow the comments in your board’s section of `BOOT/config.txt`. For brief output, add `quiet` to `BOOT/cmdline.txt`. Unmount BOOT before rebooting.
+New drives use brief startup messages on UART10 with firmware logging off. For a full boot log or a connection through the 40-pin header, see [UART debugging](../../docs/uart.md).
 
 With multiple bootable drives connected, the [Pi’s firmware boot order](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#BOOT_ORDER) determines which one starts. Preparation leaves that order alone.
 

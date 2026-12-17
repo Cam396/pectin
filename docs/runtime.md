@@ -80,15 +80,22 @@ Each signed Metal bundle includes `Contents/Resources/THIRD_PARTY_NOTICES.txt`. 
 
 ## Updating an existing installation
 
-Before updating, confirm that `BOOT/cmdline.txt` contains `root=PARTUUID=<UUID>` for the macOS partition on that drive. The universal kernel has no fixed disk number. If the file contains only the root option, append ` console=serial0,115200` on the same line for [serial diagnostics](header.md#serial).
+Before updating, confirm that `BOOT/cmdline.txt` contains `root=PARTUUID=<UUID>` for the macOS partition on that drive. The universal kernel has no fixed disk number. If the file contains only the root option, add `console=serial0,115200 quiet` on the same line for the default [UART logging](uart.md).
 
 Preserve the working kernel, matching plug-in, configuration and manifest until the replacement reaches the desktop. Keep the disk’s persistent storage. Saved credentials are tied to the board and may be unavailable if you move a system disk to another Pi.
 
 ### Maintaining the boot volume
 
-On the tested Pi 5 and CM5 drives, `BOOT` is a FAT32 EFI System Partition. The Pi firmware reads it directly. macOS normally leaves it unmounted, so it can be absent from Finder.
+macOS normally leaves the Pi’s FAT32 `BOOT` partition unmounted. It may be hidden in Finder.
 
-On the board, use [pectin-boot](../tools/storage/boot/README.md) to identify the physical drive and partition. Use the same selector for each operation and copy files only to the reported mount point.
+**With [pectin-boot](../tools/storage/boot/README.md) installed on the Pi**, run `pectin-boot mount` for the current macOS drive. Open the reported path in Finder with **Go → Go to Folder**. When finished, close open files, run `cd ~`, then `pectin-boot unmount`.
+
+**Without the helper**, use Terminal on the Pi or connect the Pi drive to another Mac.
+
+1. Run `diskutil list physical` on the Pi or `diskutil list external physical` on the other Mac.
+2. Find the Pi drive by size and model. Replace `diskNsM` with its BOOT partition identifier. Confirm the volume name and parent disk with `diskutil info diskNsM`.
+3. Run `sudo diskutil mount diskNsM` and edit the files on BOOT.
+4. Close open files, run `cd ~`, then `sudo diskutil unmount diskNsM`. On another Mac, eject the whole Pi drive before disconnecting it.
 
 ### Restarting a test board
 

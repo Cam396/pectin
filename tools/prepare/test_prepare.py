@@ -112,14 +112,14 @@ class Tests(unittest.TestCase):
                 roots.add(root)
                 self.assertEqual((work / "boot/config.txt").read_bytes(), config)
                 self.assertEqual((work / "boot/cmdline.txt").read_text(),
-                                 f"console=serial0,115200 root=PARTUUID={str(root).upper()}\n")
+                                 f"console=serial0,115200 quiet root=PARTUUID={str(root).upper()}\n")
             self.assertEqual(len(roots), 2)
             self.assertFalse((runtime / "BOOT/cmdline.txt").exists())
 
     def test_boot_command_template(self):
         root = uuid4()
         option = "root=PARTUUID={root_uuid}"
-        for extra in ("", " console=serial0,115200 quiet"):
+        for extra in ("", " console=serial0,115200", " console=serial0,115200 quiet"):
             self.assertEqual(layout.boot_command(option + extra, root),
                              f"root=PARTUUID={str(root).upper()}" + extra)
         for bad in ("", "quiet", "root=PARTUUID=" + str(uuid4()), option + " root=other",
@@ -130,7 +130,7 @@ class Tests(unittest.TestCase):
     def test_universal_boot_settings(self):
         profile = (prepare.ROOT / "config/config.txt").read_text().splitlines()
         boards = ("[board-type=0x17]", "[pi500]", "[cm5]")
-        common = ["kernel=kernel_2712.img", "kernel_address=0x80000", "uart_2ndstage=1",
+        common = ["kernel=kernel_2712.img", "kernel_address=0x80000", "uart_2ndstage=0",
                   "pciex4_reset=0", "dtparam=pciex1", "pciex1_reset=0"]
         for board in boards:
             with self.subTest(board=board):
