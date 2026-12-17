@@ -1,4 +1,9 @@
-# pectin
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pectin-white.svg">
+    <img src="assets/pectin-black.svg" alt="pectin" width="216">
+  </picture>
+</h1>
 
 **Run macOS directly on a Raspberry Pi.** Boot from a USB SSD or NVMe drive, use two HDMI displays with a Metal-accelerated desktop, and access the Pi’s 40-pin header from macOS.
 
