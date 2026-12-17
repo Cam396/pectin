@@ -37,6 +37,8 @@ Every build uses all five device trees. For a manual build, place them in `firmw
 - `bcm2712-rpi-cm5-cm5io.dtb`
 - `bcm2712-rpi-cm5l-cm5io.dtb`
 
+The external PCIe link runs at up to Gen 2 by default, as on Raspberry Pi OS. Add `dtparam=pciex1_gen=3` to `config.txt` to allow Gen 3. Raspberry Pi does not certify Gen 3, and some adapters and cables fail to train at that speed. When pectin brings up the link itself, it uses the `max-link-speed` that this setting writes into the firmware device tree. When the firmware leaves the link up at startup, pectin keeps the speed the firmware trained.
+
 ## Build and verify
 
 Run these commands from the repository root.
