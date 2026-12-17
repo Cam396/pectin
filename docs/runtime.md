@@ -107,6 +107,16 @@ macOS normally leaves the Pi’s FAT32 `BOOT` partition unmounted. It may be hid
 
 After startup, check that Finder loads, the intended system disk is active and the expected graphics driver is in use.
 
+### Checking the boot display
+
+[Stage 1](../kernel/pack.py) draws the logo in the firmware framebuffer. The [display driver](../drivers/display/display_bcm2712.cpp) can switch the primary HDMI output to a new buffer even at the same resolution when a second port is on standby. The new buffer starts black. Before switching, the driver copies the center of the live boot frame at its original pixel size. This costs one copy at startup and keeps the image independent of the selected display timing. Later mode changes and hot-plug events leave drawing to macOS.
+
+The [running XNU console](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/console/video_console.c) accepts a mapped address after VM startup. A physical address requires bit 0 set. The driver gives the console its existing kernel mapping for the new buffer and keeps the physical boot record used by [IOBootFramebuffer](https://github.com/apple-oss-distributions/IOGraphics/blob/main/IOGraphicsFamily/IOBootFramebuffer.cpp) separate.
+
+To investigate a black screen, record the monitor, port and signal timing before and after the switch. Time the last visible logo, any interval without HDMI sync, the first visible frame after sync and the arrival of the login screen or desktop. A monitor can briefly lose sync while HDMI restarts. A stable signal showing black pixels is a separate observation.
+
+For a diagnostic run, compare the [verbose UART log](uart.md) with the recording. The `boot frame` line reports the source and destination sizes. `copied=1` confirms the memory copy. `Native KMS boot mode active` confirms that the driver completed the switch. Neither establishes when the monitor displayed a frame. Repeat at matching and differing resolutions, then check a mode change in System Settings.
+
 ## Common build problems
 
 | Symptom | Check |
