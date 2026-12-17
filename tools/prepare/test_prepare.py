@@ -18,15 +18,33 @@ import restore
 
 
 class Tests(unittest.TestCase):
+    def universal_boot(self, root):
+        boot = root / "BOOT"
+        boot.mkdir()
+        (boot / "config.txt").write_bytes((prepare.ROOT / "config/config.txt").read_bytes())
+        for name in ("armstub8-2712.bin", "bcm2712-rpi-500.dtb", "bcm2712-rpi-5-b.dtb",
+                     "bcm2712d0-rpi-5-b.dtb", "bcm2712-rpi-cm5-cm5io.dtb", "bcm2712-rpi-cm5l-cm5io.dtb"):
+            (boot / name).write_bytes(b"fixture")
+        return boot
+
+    def test_universal_runtime_requires_every_device_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            boot = self.universal_boot(Path(tmp))
+            prepare.verify_boot_files(boot)
+            for tree in sorted(boot.glob("*.dtb")):
+                with self.subTest(tree=tree.name):
+                    tree.unlink()
+                    with self.assertRaisesRegex(ValueError, tree.name):
+                        prepare.verify_boot_files(boot)
+                    tree.touch()
+                    with self.assertRaisesRegex(ValueError, tree.name):
+                        prepare.verify_boot_files(boot)
+                    tree.write_bytes(b"fixture")
+
     def test_prebuilt_runtime_requires_license_resource(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            boot = root / "BOOT"
-            boot.mkdir()
-            (boot / "config.txt").write_bytes((prepare.ROOT / "config/universal.txt").read_bytes())
-            for name in ("armstub8-2712.bin", "bcm2712-rpi-500.dtb", "bcm2712-rpi-5-b.dtb",
-                         "bcm2712d0-rpi-5-b.dtb", "bcm2712-rpi-cm5-cm5io.dtb", "bcm2712-rpi-cm5l-cm5io.dtb"):
-                (boot / name).write_bytes(b"fixture")
+            self.universal_boot(root)
             (root / "installer.json").write_text(json.dumps(prepare.receipt(root, "26B131")))
             with self.assertRaisesRegex(ValueError, "Missing or outdated notices"):
                 prepare.verify(root, "26B131")
@@ -76,43 +94,67 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore.payload(b"wrong", b"rdsk")
 
+    def test_installed_boot_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "runtime"
+            (runtime / "BOOT").mkdir(parents=True)
+            config = (prepare.ROOT / "config/config.txt").read_bytes()
+            (runtime / "BOOT/config.txt").write_bytes(config)
+            roots = set()
+            for drive in ("first", "second"):
+                work = Path(tmp) / drive
+                work.mkdir()
+                with patch.object(layout, "partition_map", wraps=layout.partition_map) as partition_map, \
+                     patch.object(layout, "volume", side_effect=InterruptedError):
+                    with self.assertRaises(InterruptedError):
+                        layout.assemble(work, None, runtime, 32_000_000_000, None)
+                root = partition_map.call_args.args[1]
+                roots.add(root)
+                self.assertEqual((work / "boot/config.txt").read_bytes(), config)
+                self.assertEqual((work / "boot/cmdline.txt").read_text(),
+                                 f"console=serial0,115200 root=PARTUUID={str(root).upper()}\n")
+            self.assertEqual(len(roots), 2)
+            self.assertFalse((runtime / "BOOT/cmdline.txt").exists())
+
+    def test_boot_command_template(self):
+        root = uuid4()
+        option = "root=PARTUUID={root_uuid}"
+        for extra in ("", " console=serial0,115200 quiet"):
+            self.assertEqual(layout.boot_command(option + extra, root),
+                             f"root=PARTUUID={str(root).upper()}" + extra)
+        for bad in ("", "quiet", "root=PARTUUID=" + str(uuid4()), option + " root=other",
+                    option + " " + option, option + "\nquiet", option + "\0", "extra={root_uuid} " + option):
+            with self.subTest(template=bad), self.assertRaisesRegex(ValueError, "config/cmdline.txt"):
+                layout.boot_command(bad, root)
+
     def test_universal_boot_settings(self):
-        config = prepare.ROOT / "config"
-        profile = (config / "universal.txt").read_bytes()
-        self.assertEqual([line for line in profile.splitlines() if line.startswith(b"kernel=")],
-                         [b"kernel=kernel_2712.img"])
-        self.assertNotIn(b"setup.img", profile)
-        self.assertNotIn(b"initramfs", profile)
-        for model, specific in [("pi5-usb", "[board-type=0x17]"),
-                                ("pi500", "[pi500]"), ("cm5-nvme", "[cm5]")]:
-            expected = (config / (model + ".txt")).read_text()
-            active, lines = True, []
-            for line in profile.decode().splitlines():
-                if line.startswith("["):
-                    self.assertIn(line, ["[all]", "[board-type=0x17]", "[pi500]", "[cm5]"])
-                    active = line in ("[all]", specific)
-                elif line and not line.startswith("#") and active:
-                    lines.append(line)
-            # Keep the DT's UART10 console, even without a debug cable.
-            self.assertIn("uart_2ndstage=1", lines)
-            self.assertNotIn("enable_uart=1", lines)
-            self.assertNotIn("enable_rp1_uart=1", lines)
-            self.assertFalse(any("uart0_console" in line for line in lines))
-            self.assertEqual("dtparam=uart0=on,i2c_arm=on,spi=on" in lines, model == "pi5-usb")
-            for setting in ("dtparam=pciex1", "pciex1_reset=0"):
-                self.assertEqual(lines.count(setting), int(model != "pi5-usb"))
-            self.assertEqual(lines, [x for x in expected.splitlines() if x and x != "[all]"],
-                             model)
+        profile = (prepare.ROOT / "config/config.txt").read_text().splitlines()
+        boards = ("[board-type=0x17]", "[pi500]", "[cm5]")
+        common = ["kernel=kernel_2712.img", "kernel_address=0x80000", "uart_2ndstage=1",
+                  "pciex4_reset=0", "dtparam=pciex1", "pciex1_reset=0"]
+        for board in boards:
+            with self.subTest(board=board):
+                active, settings = True, []
+                for line in profile:
+                    if line.startswith("["):
+                        self.assertIn(line, ("[all]", *boards))
+                        active = line in ("[all]", board)
+                    elif line and not line.startswith("#") and active:
+                        settings.append(line)
+                expected = common.copy()
+                if board == "[board-type=0x17]":
+                    expected.extend(["dtparam=uart0=on", "dtparam=i2c_arm=on", "dtparam=spi=on"])
+                self.assertCountEqual(settings, expected)
 
     def test_reject_old_or_disk_specific_runtime(self):
         with tempfile.TemporaryDirectory() as d:
             runtime = Path(d)
             boot = runtime / "BOOT"
             boot.mkdir()
-            (boot / "config.txt").write_bytes((prepare.ROOT / "config/universal.txt").read_bytes())
+            (boot / "config.txt").write_bytes((prepare.ROOT / "config/config.txt").read_bytes())
             receipt = prepare.receipt(runtime, "26B131")
-            self.assertEqual(receipt["format"], 4)
-            previous = dict(receipt, format=3)
+            self.assertEqual(receipt["format"], 5)
+            previous = dict(receipt, format=4)
             (runtime / "installer.json").write_text(json.dumps(previous))
             with self.assertRaisesRegex(ValueError, "Rebuild"):
                 prepare.verify(runtime, "26B131")

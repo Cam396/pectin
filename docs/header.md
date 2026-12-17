@@ -1,6 +1,6 @@
 # The Raspberry Pi 5 header on macOS
 
-Use the 40-pin header for GPIO, UART, I²C and SPI. The [Pi 5 USB profile](../config/pi5-usb.txt) enables UART0, I²C1 and SPI0. The separate debug connector carries the console.
+Use the 40-pin header for GPIO, UART, I²C and SPI. The [shared configuration](../config/config.txt) enables UART0, I²C1 and SPI0 on the standard Pi 5. The separate debug connector carries the console.
 
 **GPIO uses 3.3 V logic.** Power down before changing wiring. Match physical positions against the [Raspberry Pi pinout](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio). Software uses GPIO numbers.
 
@@ -39,20 +39,37 @@ A controller entry confirms availability of the bus. A `PectinRP1Peripheral` ent
 
 ## Serial
 
+### Choose the port in `BOOT/config.txt`
+
 Open `/dev/cu.uart0` in a macOS serial application for an outgoing connection. The corresponding terminal device is `/dev/tty.uart0`. Use matching settings at both ends. The tested settings are 115200 baud, 8 data bits, no parity and 1 stop bit.
 
-The Pi 5, Pi 500/500+ and Compute Module 5 profiles use the dedicated **UART10** debug console at 115200 baud, 8N1. The Pi 5 has a three-pin debug connector. On other boards, check whether the connector is fitted and accessible. The CM5 also exposes the signals on [test points](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf). GPIO14 and GPIO15 carry a separate UART0.
+All supported boards default to the dedicated **UART10** debug console at 115200 baud, 8N1. The Pi 5 has a three-pin debug connector. On other boards, check whether the connector is fitted and accessible. The CM5 also exposes the signals on [test points](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf). GPIO14 and GPIO15 carry a separate UART0.
 
-To move diagnostics to the 40-pin header, add the following lines to the appropriate section of `config.txt`. This example applies to the Pi 500 and 500+ only.
+To move diagnostics to the 40-pin header, check that GPIO14 and GPIO15 are free. Uncomment both console settings in your board’s section of `config.txt`. On the standard Pi 5, also comment out `dtparam=uart0=on`. The Pi 500 and 500+ section would look like this.
 
 ```ini
 [pi500]
 enable_rp1_uart=1
 dtparam=uart0_console=on
-[all]
 ```
 
 The [firmware setting](https://www.raspberrypi.com/documentation/computers/config_txt.html#enable_rp1_uart) initializes UART0. The device tree parameter selects it as the console. With this choice, pectin reserves GPIO14/15 and omits the UART0 serial port from macOS. Enabling the port alone with `dtparam=uart0=on` leaves the console on UART10.
+
+### Choose the messages in `BOOT/cmdline.txt`
+
+Keep the file on one line. Preserve the existing `root=PARTUUID=…` value. New installations use verbose logging.
+
+| Options on the same line as the root selection | Serial output after firmware handoff |
+| --- | --- |
+| `console=serial0,115200` | Verbose output including the macOS kernel console |
+| `console=serial0,115200 quiet` | Brief startup messages and error reports |
+| No serial console option | No pectin serial output |
+
+Reboot after editing. You can use the same kernel for all three settings. Verbose output can slow startup because the kernel waits for the UART to transmit each message. This is a diagnostic output channel only. It does not provide a login shell.
+
+Firmware logging is independent. The supplied `config.txt` sets [`uart_2ndstage=1`](https://www.raspberrypi.com/documentation/computers/config_txt.html#uart_2ndstage). Set it to `0` to disable those firmware messages. The EEPROM has a separate `BOOT_UART` setting.
+
+At startup pectin reads the firmware's device tree and the [kernel command line](https://www.raspberrypi.com/documentation/computers/config_txt.html#enable_uart) in `/chosen/bootargs`. It accepts `serial0` or the [name supplied by firmware](https://forums.raspberrypi.com/viewtopic.php?t=361858) for the selected port (`ttyAMA10` or `ttyAMA0`) at 115200 baud. If the selected transmitter is disabled, output stays off. Selecting the GPIO console reserves its pins even with logging off. Remove the two GPIO console settings to use UART0 for applications again.
 
 ## GPIO, I²C and SPI
 

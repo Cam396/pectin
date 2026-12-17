@@ -150,9 +150,24 @@ class RuntimeImage(unittest.TestCase):
 
 
 class ImageAbiTests(unittest.TestCase):
-    def arguments(self, command):
+    def boot(self, command):
         return BootArguments(0x10000, 0x2000, 0xa000, 0xb000, 0x3800,
-                             0x9000, 4096, 1024, 768, 0x2800, 501, command).encode()
+                             0x9000, 4096, 1024, 768, 0x2800, 501, command)
+
+    def arguments(self, command):
+        return self.boot(command).encode()
+
+    def test_runtime_serial_slot(self):
+        command = b"x" * (1023 - len(b" serial=3"))
+        boot = self.boot(command)
+        data = bytearray(boot.encode())
+        offset = boot.serial_slot()
+        self.assertEqual(data[offset], 0)
+        data[offset:offset+len(boot.serial_suffix)] = boot.serial_suffix
+        self.assertEqual(data[0x6c:0x46c], command + b" serial=3\0")
+        for bad in (command + b"x", b"-v serial=3", b"serial=0"):
+            with self.assertRaises(ValueError):
+                self.boot(bad).serial_slot()
 
     def test_keep_system_signature_enforcement(self):
         self.arguments(b"-v rd=disk0s3 label=amfi")

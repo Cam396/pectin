@@ -1,0 +1,58 @@
+# pectin | Serial logging
+[all]
+# Firmware logs (1 = on, 0 = off)
+uart_2ndstage=1
+
+# macOS logs in cmdline.txt
+# Keep console=serial0,115200 for verbose logs. Add quiet for brief logs.
+# Remove the console option to stop macOS logs. Keep root=PARTUUID unchanged.
+
+# GPIO console wiring (40-pin header)
+# Pin 6 = GND, pin 8 = TX (GPIO14), pin 10 = RX (GPIO15)
+# Use 115200 baud, 8N1, no flow control. Check that both GPIOs are free.
+
+# Raspberry Pi 5 only (excludes Compute Module 5, 500 and 500+)
+[board-type=0x17]
+# Logs use the dedicated UART. UART0 is available to apps on GPIO14/15.
+dtparam=uart0=on
+
+# For GPIO logs, comment out dtparam=uart0=on and uncomment both lines below.
+#enable_rp1_uart=1
+#dtparam=uart0_console=on
+
+# Header buses for peripherals (on or off)
+dtparam=i2c_arm=on
+dtparam=spi=on
+
+# Raspberry Pi 500 / 500+
+[pi500]
+# Logs use the dedicated UART. Uncomment both lines for GPIO logs.
+#enable_rp1_uart=1
+#dtparam=uart0_console=on
+
+# Optional header buses
+#dtparam=i2c_arm=on
+#dtparam=spi=on
+
+# Compute Module 5
+[cm5]
+# Uncomment both lines for logs on GPIO14/15 (pins 8 and 10).
+#enable_rp1_uart=1
+#dtparam=uart0_console=on
+
+# Optional header buses
+#dtparam=i2c_arm=on
+#dtparam=spi=on
+
+# All boards | Startup
+[all]
+# Load the macOS kernel
+kernel=kernel_2712.img
+kernel_address=0x80000
+
+# Internal PCIe x4 | Keep RP1 active for USB, Ethernet and GPIO.
+pciex4_reset=0
+
+# External PCIe x1 | Enable NVMe and request no reset at startup.
+dtparam=pciex1
+pciex1_reset=0

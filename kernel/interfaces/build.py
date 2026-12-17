@@ -355,9 +355,6 @@ def main() -> None:
         "-ffunction-sections", "-fdata-sections",
         "-mcpu=cortex-a76",
         "-mgeneral-regs-only",
-        # boot-speed-2: developer build (PECTIN_VERBOSE_UART=1)
-        # compiles in the chatty diagnostics (freeze-probe heartbeat, per-frame ETH lines).
-        f"-DPECTIN_VERBOSE_UART={1 if os.environ.get('PECTIN_VERBOSE_UART', '0') == '1' else 0}",
         f"-DPECTIN_WIFI_NATIVE_RUNTIME={int(native_wifi)}",
         # x18 is the Darwin platform register: XNU does not preserve it across
         # exceptions, so kext code must never use it (boot 11 panicked with
