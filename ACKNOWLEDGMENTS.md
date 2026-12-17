@@ -15,6 +15,8 @@ Thank you to the ravynOS community and the developers of the open-source project
 
 The [Raspberry Pi Linux drivers](https://github.com/raspberrypi/linux) served as hardware references for the RP1 camera interface, Ethernet, cooling fan, SD card reader and [PCIe controller setup](drivers/storage/nvme/nvme_bcm2712.cpp). The [CPU frequency policy](drivers/power/cpu_dvfs_governor.hpp) draws on Linux’s ondemand governor and Raspberry Pi OS settings.
 
+The [VC4 plane driver](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/drivers/gpu/drm/vc4/vc4_plane.c) and [register definitions](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/drivers/gpu/drm/vc4/vc4_regs.h) served as references for the [Hardware Video Scaler](drivers/display/hvs_plane.hpp) sampling phases and line buffer allocation.
+
 ## Camera
 
 The [IMX219 driver](drivers/camera/cam_rp1_regs.hpp) follows the access procedure in [Sony’s IMX219PQH5-C data sheet, page 41](https://cdn.arducam.com/downloads/modules/RaspberryPi_camera/IMX219DS.PDF#page=41). The twelve settings in `imx219_tune` are adapted from [Zephyr’s IMX219 driver](https://github.com/zephyrproject-rtos/zephyr/blob/b1f715b45efc9d36f757394d7128609842fdc76c/drivers/video/imx219.c#L118-L140), copyright 2022–2023 Circuit Valley and 2024–2025 tinyVision.ai Inc., under the [Apache License 2.0](third_party/licenses/zephyr.txt).
