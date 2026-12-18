@@ -46,6 +46,21 @@ int main(int argc,char **argv) {
         size_t len=fread(bytes.data(),1,bytes.size(),f);
         fclose(f);
         firmware::Tree t(bytes.data(),len);
+        assert(rp1::usbInterrupts(t)==3);
+        if (i==1) {
+            const auto irq=t.get("/axi/pcie@1000120000/rp1/usb@200000","interrupts");
+            assert(irq.size==8);
+            auto &type=bytes[irq.bytes-bytes.data()+7];
+            type=4;
+            assert(rp1::usbInterrupts(t)==2);
+            type=1;
+            const auto map=t.get("/axi/msi-controller@1000130000","msi-ranges");
+            assert(map.size==20);
+            auto &vectors=bytes[map.bytes-bytes.data()+19];
+            vectors=32;
+            assert(!rp1::usbInterrupts(t));
+            vectors=64;
+        }
         const auto route=console::select(t);
         if (i==6) {
             assert(route==Route::silent);

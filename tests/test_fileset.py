@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from kernel.fileset import check_translation, executable_span, map_instructions
+from kernel.fileset import check_translation, executable_span, import_slots, map_instructions
 from kernel.translation import el1
 from kernel.image import BootArguments, ImageLayout, output_file
 
@@ -18,6 +18,25 @@ def fixture():
                      0x100000000, 32, 224, 16, 5, 5, 1, 0)
     struct.pack_into("<IIQ", image, 208, 0x2A, 16, 0)
     return image
+
+
+class ImportSlots(unittest.TestCase):
+    def test_member_and_section_bounds(self):
+        image = bytearray(272)
+        struct.pack_into("<8I", image, 0, 0xFEEDFACF, 0, 0, 12, 1, 40, 0, 0)
+        struct.pack_into("<IIQQII8s", image, 32, 0x80000035, 40, 0x1048, 72, 32, 0, b"driver")
+        struct.pack_into("<8I", image, 72, 0xFEEDFACF, 0, 0, 11, 1, 152, 0, 0)
+        struct.pack_into("<II16sQQQQiiII", image, 104, 0x19, 152, b"__DATA", 0x1100, 16, 256, 16, 3, 3, 1, 0)
+        for name in (b"__got", b"__auth_got"):
+            struct.pack_into("<16s16sQQI", image, 176, name, b"__DATA", 0x1100, 16, 256)
+            self.assertEqual(import_slots(image, "driver", 0x1000), [0x1100, 0x1108])
+        with self.assertRaises(ValueError):
+            import_slots(image, "missing", 0x1000)
+        for offset, value in ((56, 41), (48, 260), (108, 72), (168, 2), (216, 15), (216, 24), (224, 248)):
+            damaged = bytearray(image)
+            struct.pack_into("<I", damaged, offset, value)
+            with self.subTest(offset=offset, value=value), self.assertRaises(ValueError):
+                import_slots(damaged, "driver", 0x1000)
 
 
 class ControllerBindings(unittest.TestCase):
