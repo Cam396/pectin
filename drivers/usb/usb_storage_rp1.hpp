@@ -39,7 +39,6 @@ struct BulkDeviceConfig {
     bool is_superspeed;
 };
 
-bool attach_bot_device(const BulkDeviceConfig &cfg) noexcept;
 void detach_slot(uint8_t hc_idx, uint8_t slot_id) noexcept;
 
 /* Called once IOFindBSDRoot has resolved the root device. Disks that attached before that

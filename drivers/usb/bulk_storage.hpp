@@ -143,4 +143,69 @@ public:
     }
 };
 
+// SPC-3 tables 13 and 26. Only current sense describes this TEST UNIT READY.
+struct Sense {
+    uint8_t key, asc, ascq;
+
+    static Sense current(const uint8_t *data, uint32_t size) noexcept {
+        if (size >= 14 && (data[0] & 0x7f) == 0x70 && data[7] >= 6)
+            return {uint8_t(data[2] & 15), data[12], data[13]};
+        if (size >= 8 && data[0] == 0x72)
+            return {uint8_t(data[1] & 15), data[2], data[3]};
+        return {};
+    }
+
+    bool becoming_ready() const noexcept { return key == 2 && asc == 4 && ascq == 1; }
+};
+
+// The xHCI worker owns this state until publication or detach. Never sleep
+// here: both host controllers and all HID endpoints share that worker.
+struct Readiness {
+    enum class State { pending, ready, failed };
+    static constexpr uint64_t timeout_us = 30000000;
+    uint64_t start_us, next_us;
+    unsigned attempts, attentions;
+    Sense last;
+
+    bool due(uint64_t now) const noexcept { return next_us && now >= next_us; }
+
+    template<class Execute>
+    State poll(uint64_t now, Execute execute) noexcept {
+        if (next_us && now < next_us) return State::pending;
+        next_us = 0;
+        if (!attempts) start_us = now;
+        if (now - start_us >= timeout_us) return State::failed;
+        ++attempts;
+        last = {};
+        const auto result = execute(ready, nullptr, 0);
+        if (result.ok()) return State::ready;
+        if (result.failure != Failure::device || result.status != 1) return State::failed;
+
+        uint8_t bytes[18]{};
+        const auto reply = execute(sense, bytes, sizeof bytes);
+        if (!reply.ok() || reply.transferred > sizeof bytes || reply.residue > sizeof bytes)
+            return State::failed;
+        const auto valid = uint32_t(sizeof bytes - reply.residue);
+        last = Sense::current(bytes, reply.transferred < valid ? reply.transferred : valid);
+        // UNIT ATTENTION can follow a reset. Keep its short retry budget.
+        if (last.key == 6 && ++attentions < 6) next_us = now + 50000;
+        else if (last.becoming_ready()) next_us = now + 250000;
+        else return State::failed;
+        if (next_us > start_us + timeout_us) next_us = start_us + timeout_us;
+        return State::pending;
+    }
+};
+
+// One per configured bulk transport. Only the enumeration worker calls
+// these methods. start/resume issue commands outside the controller lock.
+struct Probe {
+    Readiness readiness;
+    Attachment::Ticket ticket;
+    unsigned index;
+
+    bool start(const BulkDeviceConfig &cfg) noexcept;
+    bool resume() noexcept;
+    void cancel() noexcept;
+};
+
 } // namespace pectin::usb_stor::bot
