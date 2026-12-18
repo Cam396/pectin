@@ -1804,7 +1804,7 @@ enum {
 enum { RV_OP_IMG = 1, RV_OP_MUA = 2, RV_OP_M1A = 3, RV_OP_VCM = 4 /* vibrant colour matrix of the destination */,
        RV_OP_PNC = 5, RV_OP_BDS = 6, RV_OP_BVC = 7, RV_OP_LRP = 8, RV_OP_ADD = 9 };
 enum { RV_IN_NONE = 0, RV_IN_SRC = 1, RV_IN_XRG = 2, RV_IN_ALP = 3, RV_IN_RED = 4, RV_IN_CIR = 5, RV_IN_SQR = 6,
-       RV_IN_BLK = 7, RV_IN_WHT = 8,
+       RV_IN_BLK = 7, RV_IN_WHT = 8, RV_IN_SXR = 9 /* (.gra, 1) (image function 3) */,
        RV_IN_DST = 10 /* current destination pixel ("_Idst", image function 42) */,
        RV_IN_AAAA = 11 /* texture .aaaa (image function 25) */, RV_IN_RRRG = 12 /* .rrrg (35) */,
        RV_IN_ZERO = 13 /* transparent (23, "_Iclr") */,
@@ -1818,7 +1818,7 @@ enum { RV_IN_NONE = 0, RV_IN_SRC = 1, RV_IN_XRG = 2, RV_IN_ALP = 3, RV_IN_RED = 
        RV_IN_INV = 23 /* 1 - texture (image function 32) */,
        RV_IN_AAA1 = 24 /* (.aaa, 1) (image function 33) */,
        RV_IN_RRR1 = 25 /* (.rrr, 1) (image function 34) */ };
-#define RV_IN_TEXTURED(x) ((x) == RV_IN_SRC || (x) == RV_IN_XRG || (x) == RV_IN_ALP || (x) == RV_IN_RED || \
+#define RV_IN_TEXTURED(x) ((x) == RV_IN_SRC || (x) == RV_IN_XRG || (x) == RV_IN_SXR || (x) == RV_IN_ALP || (x) == RV_IN_RED || \
                            (x) == RV_IN_AAAA || (x) == RV_IN_RRRG || (x) == RV_IN_DFR || (x) == RV_IN_DFA || \
                            (x) == RV_IN_GRN || (x) == RV_IN_BLU || (x) == RV_IN_INV || (x) == RV_IN_AAA1 || (x) == RV_IN_RRR1)
 /* ops whose second input is a real stage (not only a mask alpha) */
@@ -2684,6 +2684,10 @@ static inline uint32_t rv_qc_input(const RvRaster *R, int in, const RvTex *t, in
             uint32_t c = hasT ? rv_sample(t, u, v) : 0xffffffffu;
             return c | 0xff000000u;
         }
+        case RV_IN_SXR: {
+            uint32_t c = hasT ? rv_sample(t, u, v) : 0xffffffffu;
+            return 0xff000000u | ((c & 0xff00u) << 8) | ((c >> 8) & 0xff00u) | (c >> 24);
+        }
         case RV_IN_ALP: {
             uint32_t a = hasT ? (rv_sample(t, u, v) >> 24) : 255u;
             return (a << 24) | (a << 16) | (a << 8) | a;
@@ -3524,7 +3528,8 @@ static void pectin_rv_classify(PectinV3DRenderPipelineState *pso) {
                         char c3[4] = { r[0], r[1], r[2], 0 };
                         if (!strcmp(c3, "src") || !strcmp(c3, "srg") || !strcmp(c3, "sar") || !strcmp(c3, "sr1") ||
                             !strcmp(c3, "sa1")) code = RV_IN_SRC;
-                        else if (!strcmp(c3, "xrg") || !strcmp(c3, "sxr")) code = RV_IN_XRG;
+                        else if (!strcmp(c3, "xrg")) code = RV_IN_XRG;
+                        else if (!strcmp(c3, "sxr")) code = RV_IN_SXR;
                         else if (!strcmp(c3, "alp")) code = RV_IN_ALP;
                         else if (!strcmp(c3, "red")) code = RV_IN_RED;
                         else if (!strcmp(c3, "grn")) code = RV_IN_GRN;
@@ -3948,6 +3953,7 @@ PECTIN_RESOLVE_FALLBACK
     NSUInteger pf = desc ? [desc pixelFormat] : 80;
     if (!w) w = 1; if (!h) h = 1;
     NSUInteger bpp = pectin_bpp(pf);
+    if (pectin_block_side(pf) > 1) return nil; // no linear Metal buffer view
     NSUInteger pitch = bpr ? bpr : ((w * bpp + 63) & ~63UL);
     rv_buf_cpu(self);
     PectinV3DTexture *tex = [[PectinV3DTexture alloc] init];
@@ -4195,6 +4201,8 @@ PECTIN_RESOLVE_FALLBACK
     else if (vk == RV_TEX_CUBE && sl.length != 6) why = "a cube view of other than 6 slices";
     else if (vk == RV_TEX_CUBE_ARRAY && sl.length % 6u) why = "a cube array view of slices not a multiple of 6";
     else if (rv_swz_norm(sw) == 0xffffffffu) why = "swizzle channel value above 5 (not a MTLTextureSwizzle)";
+    else if (pectin_block_side(pf) != pectin_block_side(root->_pixelFormat) ||
+             (pectin_block_side(pf) > 1 && vk != RV_TEX_2D)) why = "incompatible compressed texture view";
     else if (pectin_bpp(pf) != pectin_bpp(root->_pixelFormat)) why = "pixel format of another size";
     if (why) {
         static int sLogs = 0;
@@ -4224,7 +4232,7 @@ PECTIN_RESOLVE_FALLBACK
     v->_device = root->_device; v->_conn = root->_conn;
     v->_boHandle = root->_boHandle; v->_gpuVa = root->_gpuVa;
     v->_width = baseW; v->_height = baseH; v->_pitch = basePitch;
-    v->_bytesLen = basePitch * baseH; v->_contents = basePtr;
+    v->_bytesLen = basePitch * pectin_blocks(baseH, pectin_block_side(pf)); v->_contents = basePtr;
     v->_iosurface = root->_iosurface; v->_ioLockOpts = root->_ioLockOpts;
     v->_rvSurfKind = root->_rvSurfKind; v->_rvSurfTries = root->_rvSurfTries;
     memcpy(v->_rvSurfName, root->_rvSurfName, sizeof(v->_rvSurfName));
@@ -4315,7 +4323,9 @@ static void transfer_texture(PectinV3DTexture *t, MTLRegion region, NSUInteger l
     PectinBox box = {region.origin.x, region.origin.y, volume ? region.origin.z : slice,
                      region.size.width, region.size.height, volume ? region.size.depth : 1};
     PectinTransfer plan;
-    if (__builtin_add_overflow(t->_rvViewBaseOff, level ? t->_rvLvlOff[level] : 0, &layout.offset) ||
+    const NSUInteger side = pectin_block_side(t->_pixelFormat);
+    if ((side > 1 && !pectin_block_region(&layout, &box, side)) ||
+        __builtin_add_overflow(t->_rvViewBaseOff, level ? t->_rvLvlOff[level] : 0, &layout.offset) ||
         !pectin_transfer_plan(layout, box, stride, &plan)) {
         rv_tex_io_refused(t, operation, region, level, slice);
         return;
@@ -5182,7 +5192,8 @@ PECTIN_APP_FALLBACK("blit command encoder")
         snprintf(why, sizeof(why), "the %s is not a V3D texture", pectin_is_cls(src, "PectinV3DTexture") ? "destination" : "source");
     } else if (!sz.width || !sz.height || !sz.depth) {
         return;   /* an empty region: nothing to copy */
-    } else if (pectin_bpp(src->_pixelFormat) != pectin_bpp(dst->_pixelFormat)) {
+    } else if (pectin_block_side(src->_pixelFormat) != pectin_block_side(dst->_pixelFormat) ||
+               pectin_bpp(src->_pixelFormat) != pectin_bpp(dst->_pixelFormat)) {
         snprintf(why, sizeof(why), "pixel formats %lu and %lu have pixels of another size", (unsigned long)src->_pixelFormat,
                  (unsigned long)dst->_pixelFormat);
     } else if ((src->_rvKind == RV_TEX_2D_MS) != (dst->_rvKind == RV_TEX_2D_MS)) {
@@ -5220,7 +5231,9 @@ PECTIN_APP_FALLBACK("blit command encoder")
         }
         return;
     } else {
-        const NSUInteger w = sz.width, h = sz.height, bpp = pectin_bpp(dst->_pixelFormat);
+        const NSUInteger side = pectin_block_side(dst->_pixelFormat);
+        const NSUInteger w = pectin_blocks(sz.width, side), h = pectin_blocks(sz.height, side);
+        const NSUInteger bpp = pectin_bpp(dst->_pixelFormat);
         BOOL done = NO;
         mfws_flush();
         if (sl == 0 && dl == 0 && rv_img0(src, ss, so, sz) && rv_img0(dst, ds, do_, sz) && src->_boHandle && dst->_boHandle &&
@@ -5298,29 +5311,31 @@ PECTIN_APP_FALLBACK("blit command encoder")
     } else if (dst->_rvKind == RV_TEX_2D_MS) {
         snprintf(why, sizeof(why), "a copy from a buffer to a 4x texture (Metal has none)");
     } else if (!rv_tex_region_why(dst, ds, dl, do_, sz, "destination", why, sizeof(why))) {
-        const NSUInteger bpp = pectin_bpp(dst->_pixelFormat), rowBytes = sz.width * bpp;
+        const NSUInteger side = pectin_block_side(dst->_pixelFormat);
+        const NSUInteger rowBytes = pectin_blocks(sz.width, side) * pectin_bpp(dst->_pixelFormat);
+        const NSUInteger rows = pectin_blocks(sz.height, side);
         const NSUInteger pitch = sbpr ? sbpr : rowBytes;
         if (pitch < rowBytes) {
             snprintf(why, sizeof(why), "source bytes per row %lu is less than a row of %lu pixels (%lu bytes)",
                      (unsigned long)pitch, (unsigned long)sz.width, (unsigned long)rowBytes);
-        } else if (sz.depth > 1 && sbpi < (sz.height - 1) * pitch + rowBytes) {
+        } else if (sz.depth > 1 && sbpi < (rows - 1) * pitch + rowBytes) {
             snprintf(why, sizeof(why), "source bytes per image %lu is less than an image of %lu rows (%lu bytes apart)",
-                     (unsigned long)sbpi, (unsigned long)sz.height, (unsigned long)pitch);
+                     (unsigned long)sbpi, (unsigned long)rows, (unsigned long)pitch);
         } else if (srcOff > src->_length ||
-                   (sz.depth - 1) * sbpi + (sz.height - 1) * pitch + rowBytes > src->_length - srcOff) {
+                   (sz.depth - 1) * sbpi + (rows - 1) * pitch + rowBytes > src->_length - srcOff) {
             snprintf(why, sizeof(why), "source rows %lu+%lux%lu (%lu bytes apart, %lu images) are outside the %lu-byte buffer",
-                     (unsigned long)srcOff, (unsigned long)sz.height, (unsigned long)rowBytes, (unsigned long)pitch,
+                     (unsigned long)srcOff, (unsigned long)rows, (unsigned long)rowBytes, (unsigned long)pitch,
                      (unsigned long)sz.depth, (unsigned long)src->_length);
         } else {
             for (NSUInteger k = 0; k < sz.depth && !why[0]; ++k) {
                 const NSUInteger di = rv_img_of(dst, ds, do_, k);
                 NSUInteger dOff = 0, dPitch = 0;
                 int dHost = 0;
-                PectinV3DBuffer *dm = rv_tex_mem(dst, dl, do_.x, di * rv_lvl_h(dst, dl) + do_.y, rowBytes, sz.height, YES,
+                PectinV3DBuffer *dm = rv_tex_mem(dst, dl, do_.x, di * rv_lvl_h(dst, dl) + do_.y, rowBytes, rows, YES,
                                                    &dOff, &dPitch, &dHost, why, sizeof(why));
                 if (dm) {
                     const BOOL done = rv_blit_copy_rows(_cb, dm, dOff, dPitch, src, srcOff + k * sbpi, pitch, rowBytes,
-                                                        sz.height, why, sizeof(why));
+                                                        rows, why, sizeof(why));
                     rv_blit_tex_wrote(dst, dHost, done);
                     if (done && dl == 0) dst->_srcKind |= 2;
                     [dm release];
@@ -5354,28 +5369,30 @@ PECTIN_APP_FALLBACK("blit command encoder")
     } else if (src->_rvKind == RV_TEX_2D_MS) {
         snprintf(why, sizeof(why), "a copy from a 4x texture to a buffer (Metal has none)");
     } else if (!rv_tex_region_why(src, ss, sl, so, sz, "source", why, sizeof(why))) {
-        const NSUInteger bpp = pectin_bpp(src->_pixelFormat), rowBytes = sz.width * bpp;
+        const NSUInteger side = pectin_block_side(src->_pixelFormat);
+        const NSUInteger rowBytes = pectin_blocks(sz.width, side) * pectin_bpp(src->_pixelFormat);
+        const NSUInteger rows = pectin_blocks(sz.height, side);
         const NSUInteger pitch = dbpr ? dbpr : rowBytes;
         if (pitch < rowBytes) {
             snprintf(why, sizeof(why), "destination bytes per row %lu is less than a row of %lu pixels (%lu bytes)",
                      (unsigned long)pitch, (unsigned long)sz.width, (unsigned long)rowBytes);
-        } else if (sz.depth > 1 && dbpi < (sz.height - 1) * pitch + rowBytes) {
+        } else if (sz.depth > 1 && dbpi < (rows - 1) * pitch + rowBytes) {
             snprintf(why, sizeof(why), "destination bytes per image %lu is less than an image of %lu rows (%lu bytes apart)",
-                     (unsigned long)dbpi, (unsigned long)sz.height, (unsigned long)pitch);
+                     (unsigned long)dbpi, (unsigned long)rows, (unsigned long)pitch);
         } else if (dstOff > dst->_length ||
-                   (sz.depth - 1) * dbpi + (sz.height - 1) * pitch + rowBytes > dst->_length - dstOff) {
+                   (sz.depth - 1) * dbpi + (rows - 1) * pitch + rowBytes > dst->_length - dstOff) {
             snprintf(why, sizeof(why), "destination rows %lu+%lux%lu (%lu bytes apart, %lu images) are outside the %lu-byte buffer",
-                     (unsigned long)dstOff, (unsigned long)sz.height, (unsigned long)rowBytes, (unsigned long)pitch,
+                     (unsigned long)dstOff, (unsigned long)rows, (unsigned long)rowBytes, (unsigned long)pitch,
                      (unsigned long)sz.depth, (unsigned long)dst->_length);
         } else {
             for (NSUInteger k = 0; k < sz.depth && !why[0]; ++k) {
                 const NSUInteger si = rv_img_of(src, ss, so, k);
                 NSUInteger sOff = 0, sPitch = 0;
                 int sHost = 0;
-                PectinV3DBuffer *sm = rv_tex_mem(src, sl, so.x, si * rv_lvl_h(src, sl) + so.y, rowBytes, sz.height, NO,
+                PectinV3DBuffer *sm = rv_tex_mem(src, sl, so.x, si * rv_lvl_h(src, sl) + so.y, rowBytes, rows, NO,
                                                    &sOff, &sPitch, &sHost, why, sizeof(why));
                 if (sm) {
-                    (void)rv_blit_copy_rows(_cb, dst, dstOff + k * dbpi, pitch, sm, sOff, sPitch, rowBytes, sz.height, why,
+                    (void)rv_blit_copy_rows(_cb, dst, dstOff + k * dbpi, pitch, sm, sOff, sPitch, rowBytes, rows, why,
                                             sizeof(why));
                     [sm release];
                 }
@@ -5502,7 +5519,7 @@ static NSUInteger rv_lvl_w(PectinV3DTexture *t, NSUInteger level) {
 static BOOL rv_cs_tex_mirror(struct mfcs_texture *mt, PectinV3DTexture *t) {
     if (!t || !t->_contents || t->_iosurface || t->_parentBuf || t->_boHandle || !gDev.conn) return NO;
     if (rv_tex_imgs(t, 0) > 1) return NO;   /* textures of several images always have a BO */
-    const NSUInteger len = t->_pitch * t->_height;
+    const NSUInteger len = t->_pitch * pectin_blocks(t->_height, pectin_block_side(t->_pixelFormat));
     if (!len || len > t->_bytesLen) return NO;
     if (!t->_csMirH) {
         uint64_t in1 = len, out3[3] = {0, 0, 0};
@@ -5762,6 +5779,8 @@ PECTIN_APP_FALLBACK("compute command encoder")
                 mt->level_pitch[l] = (uint32_t)t->_rvLvlPitch[l];
             }
         }
+        if (mt->pixel_format == 260 && rv_tex_root(t)->_pixelFormat == 260)
+            mfcs_bind_depth_plane(mt);
     }
     b->imageblock_width = (uint32_t)_ibWidth;
     b->imageblock_height = (uint32_t)_ibHeight;
@@ -6135,6 +6154,10 @@ static int rv_tex_region_why(PectinV3DTexture *t, NSUInteger slice, NSUInteger l
     } else if (!pectin_tex_level(t, level, &p, &pitch, &w, &h)) {
         snprintf(why, whyLen, "the %s %lux%lu texture has no level %lu", side, (unsigned long)t->_width,
                  (unsigned long)t->_height, (unsigned long)level);
+    } else if (pectin_block_side(t->_pixelFormat) > 1 &&
+               (!pectin_block_range(o.x, sz.width, w, pectin_block_side(t->_pixelFormat)) ||
+                !pectin_block_range(o.y, sz.height, h, pectin_block_side(t->_pixelFormat)))) {
+        snprintf(why, whyLen, "%s region must cover whole compressed blocks or end at the mip edge", side);
     } else if (o.x > w || sz.width > w - o.x || o.y > h || sz.height > h - o.y) {
         snprintf(why, whyLen, "%s region (%lu,%lu)+%lux%lu is outside level %lu (%lux%lu)", side, (unsigned long)o.x,
                  (unsigned long)o.y, (unsigned long)sz.width, (unsigned long)sz.height, (unsigned long)level,
@@ -6160,7 +6183,8 @@ static PectinV3DBuffer *rv_tex_mem(PectinV3DTexture *t, NSUInteger level, NSUInt
                  (unsigned long)t->_height, (unsigned long)level);
         return nil;
     }
-    const NSUInteger at = (NSUInteger)(p - (uint8_t *)t->_contents) + y * lp + x * pectin_bpp(t->_pixelFormat);
+    const NSUInteger side = pectin_block_side(t->_pixelFormat);
+    const NSUInteger at = (NSUInteger)(p - (uint8_t *)t->_contents) + (y / side) * lp + (x / side) * pectin_bpp(t->_pixelFormat);
     const NSUInteger extent = (rows - 1) * lp + rowBytes;
     *pitch = lp;
     if (t->_parentBuf) {
@@ -7058,6 +7082,7 @@ static inline const uint8_t *rv_enc_vbuf(PectinV3DRenderCommandEncoder *e, NSUIn
                 switch (code) {
                     case 0: m = RV_IN_SRC; break;
                     case 1: m = RV_IN_XRG; break;
+                    case 3: m = RV_IN_SXR; break;
                     case 8: m = RV_IN_ALP; break;
                     case 9: m = RV_IN_SQR; break;
                     case 10: m = RV_IN_CIR; break;
@@ -8158,7 +8183,7 @@ static int gPectinPresentSeq = 0;
 
 /* ------------------------------------------------------------------------------------------
  * Application render encoder: draws with AIR render pipelines (mfrp). The pass is one V3D
- * render job (tile buffer: colour attachments, transient depth/stencil); draws are encoded
+ * render job unless a barrier or capacity limit splits it. Draws are encoded
  * as they come and the job runs at endEncoding, in encoding order with the command buffer's
  * compute and blit work (which also runs as it is encoded).
  * ------------------------------------------------------------------------------------------ */
@@ -8179,6 +8204,7 @@ static int gPectinPresentSeq = 0;
     NSString *_label;
     struct rv_mirror_set _mir; /* mirrored buffers the pass uses */
     PectinV3DTexture *_colorTexs[MFRP_MAX_RTS];
+    PectinV3DTexture *_zsTexs[2];
     PectinV3DTexture *_resolveTexs[MFRP_MAX_RTS];   /* 4x: the resolve textures (kept by rvKeep:) */
     /* tile render pipelines: the pass (continued after -dispatchThreadsPerTile:), its colour
      * attachments' mipmap levels, tile size (0: 32), bound tile pipeline (kept by rvKeep:) and
@@ -8237,6 +8263,13 @@ static void rv_app_tex(struct mfcs_texture *mt, id obj, struct rv_mirror_set *mi
             mt->level_pitch[l] = (uint32_t)t->_rvLvlPitch[l];
         }
     }
+}
+
+/* Attachment setup needs the full image pitch for locating stencil. */
+static void rv_app_shader_tex(struct mfcs_texture *mt, id obj, struct rv_mirror_set *mir) {
+    rv_app_tex(mt, obj, mir);
+    if (mt->pixel_format == 260 && rv_tex_root(obj)->_pixelFormat == 260)
+        mfcs_bind_depth_plane(mt);
 }
 
 /* Only an owned 2D allocation has a complete write history. Both Metal
@@ -8330,7 +8363,7 @@ static const char *rv_app_attachment(struct mfrp_attachment *ma, id att, BOOL co
     id rtex = rv_msg_o(att, @selector(resolveTexture));
     const NSUInteger store = rv_msg_u(att, @selector(storeAction), 1);
     if (rtex && !color)
-        return "depth/stencil multisample resolve (V3D's render passes do not store depth or stencil yet)";
+        return "depth/stencil multisample resolve is unsupported";
     if (rtex && !ms) return "a resolve texture for a single-sampled attachment";
     if (rtex) {
         /* MTLStoreActionMultisampleResolve / StoreAndMultisampleResolve, or Unknown (set later) */
@@ -8383,7 +8416,13 @@ static const char *rv_app_attachment(struct mfrp_attachment *ma, id att, BOOL co
         MTLClearColor cc = rv_msg_cc(att, @selector(clearColor));
         ma->clear[0] = cc.red; ma->clear[1] = cc.green; ma->clear[2] = cc.blue; ma->clear[3] = cc.alpha;
     } else {
-        ma->store = (store == 1 || store == 3) ? 1 : 0;
+        /* Unknown reserves backing now so the encoder can request Store later. */
+        ma->store = store == 1 || store == 4;
+        if (ma->pixel_format == 260 && (ma->load == 1 || ma->store)) {
+            PectinV3DTexture *root = rv_tex_root(t);
+            if (root->_parentBuf || root->_iosurface || root->_pixelFormat != 260)
+                return "combined depth/stencil requires a native texture allocation";
+        }
         ma->clear[0] = rv_msg_d(att, @selector(clearDepth), 1.0);
         ma->clear[1] = (double)rv_msg_u(att, @selector(clearStencil), 0);
     }
@@ -8463,6 +8502,10 @@ PECTIN_APP_FALLBACK("render command encoder")
         id za = z ? sa : da;
         if (!za) continue;
         bad = rv_app_attachment(z ? &pd.stencil : &pd.depth, za, NO, &_mir, &asamples, layers);
+        if (!bad && asamples) {
+            _zsTexs[z] = (PectinV3DTexture *)rv_msg_o(za, @selector(texture));
+            [self rvKeep:_zsTexs[z]];
+        }
         if (!bad && asamples && samples && asamples != samples) bad = "attachments of different sample counts";
         if (asamples) samples = asamples;
     }
@@ -8672,7 +8715,7 @@ static struct mfrp_stage_bindings *rv_stage(PectinV3DAppRenderEncoder *e, int s)
 - (void)rvSetTexture:(id)t index:(NSUInteger)idx stage:(int)s {
     if (idx >= MFCS_MAX_TEXTURES) return;
     if (t) [self rvKeep:t];
-    rv_app_tex(&rv_stage(self, s)->textures[idx], t, &_mir);
+    rv_app_shader_tex(&rv_stage(self, s)->textures[idx], t, &_mir);
 }
 - (void)rvSetSampler:(id)so index:(NSUInteger)idx stage:(int)s {
     if (idx >= MFCS_MAX_SAMPLERS) return;
@@ -8941,8 +8984,7 @@ static const void *rv_indirect_args(PectinV3DAppRenderEncoder *e, id b, NSUInteg
 /* Store actions set after the pass began (MTLStoreActionUnknown in the descriptor, or any): colour
  * - the samples of a 4x attachment are stored for Store / StoreAndMultisampleResolve, the resolve
  * texture written for MultisampleResolve / StoreAndMultisampleResolve; single-sampled attachments
- * are stored whatever the action (a valid don't care). Depth/stencil are not stored by V3D's
- * render passes yet: Store or a resolve fail as the descriptor would. */
+ * are stored whatever the action (a valid don't care). */
 - (void)setColorStoreAction:(NSUInteger)sa atIndex:(NSUInteger)i {
     if (_failed || _ended) return;
     if (i >= MFRP_MAX_RTS || !_pd.color[i].pixel_format) {
@@ -8964,15 +9006,22 @@ static const void *rv_indirect_args(PectinV3DAppRenderEncoder *e, id b, NSUInteg
     }
 }
 - (void)setColorStoreActionOptions:(NSUInteger)o atIndex:(NSUInteger)i { (void)o; (void)i; /* custom sample positions: none */ }
-- (void)rvZsStoreAction:(NSUInteger)sa what:(const char *)what {
-    if (_failed || _ended || (sa != 1 && sa != 2 && sa != 3)) return;
-    char m[200];
-    snprintf(m, sizeof(m), "%s: %s (V3D's render passes do not store depth or stencil yet)", what,
-             sa == 1 ? "Store" : "multisample resolve");
-    [self rvFail:m];
+- (void)rvZsStoreAction:(NSUInteger)sa stencil:(BOOL)stencil {
+    if (_failed || _ended) return;
+    if (sa == 2 || sa == 3) {
+        [self rvFail:"depth/stencil multisample resolve is unsupported"];
+        return;
+    }
+    struct mfrp_attachment *a = stencil ? &_pd.stencil : &_pd.depth;
+    if (!a->pixel_format || sa == 4) return;
+    if (!mfrp_pass_set_zs_store(_pass, stencil, sa == 1)) {
+        [self rvFail:"depth/stencil store requires backing storage"];
+        return;
+    }
+    a->store = sa == 1;
 }
-- (void)setDepthStoreAction:(NSUInteger)sa { [self rvZsStoreAction:sa what:"setDepthStoreAction:"]; }
-- (void)setStencilStoreAction:(NSUInteger)sa { [self rvZsStoreAction:sa what:"setStencilStoreAction:"]; }
+- (void)setDepthStoreAction:(NSUInteger)sa { [self rvZsStoreAction:sa stencil:NO]; }
+- (void)setStencilStoreAction:(NSUInteger)sa { [self rvZsStoreAction:sa stencil:YES]; }
 - (void)setDepthStoreActionOptions:(NSUInteger)o { (void)o; }
 - (void)setStencilStoreActionOptions:(NSUInteger)o { (void)o; }
 - (void)endEncoding {
@@ -8984,14 +9033,12 @@ static const void *rv_indirect_args(PectinV3DAppRenderEncoder *e, id b, NSUInteg
 RV_TILE_SETTERS
 /* The tile function runs on the attachments in memory: the pass so far is run (its draws land),
  * then the kernel (rv_tile_dispatch), then the pass continues on what is there (load actions
- * Load). Depth and stencil contents cannot be kept across that on V3D yet (mfrp has no
- * depth/stencil load/store), so a pass with a depth or stencil attachment is refused. */
+ * Load). The tile kernel only binds colour attachments. */
 - (void)dispatchThreadsPerTile:(MTLSize)tpt {
     if (_failed || _ended) return;
     if (!_tilePso) { [self rvFail:"dispatchThreadsPerTile: without a tile render pipeline state"]; return; }
     if (_pd.depth.pixel_format || _pd.stencil.pixel_format) {
-        [self rvFail:"dispatchThreadsPerTile: in a pass with a depth/stencil attachment, whose contents V3D cannot keep "
-                     "across the tile dispatch yet (no depth/stencil load/store)"];
+        [self rvFail:"dispatchThreadsPerTile: depth/stencil attachments are unsupported"];
         return;
     }
     if (_pd.samples == 4) {
@@ -9046,6 +9093,10 @@ RV_TILE_SETTERS
     const double t1 = rv_host_seconds();
     if (ok) {
         rv_mirror_writeback(&_mir);
+        if (_pd.depth.store)
+            rv_tex_mark_gpu_wrote(_zsTexs[0], gIsWindowServer ? 1 : 0);
+        if (_pd.stencil.store && (!_pd.depth.store || _zsTexs[1] != _zsTexs[0]))
+            rv_tex_mark_gpu_wrote(_zsTexs[1], gIsWindowServer ? 1 : 0);
         for (unsigned i = 0; i < MFRP_MAX_RTS; ++i) {
             if (_colorTexs[i]) {
                 rv_tex_finish_gpu_draw(_colorTexs[i], gIsWindowServer ? 1 : 0, i ? ++gPectinTexGen : stored);
@@ -11269,7 +11320,7 @@ PECTIN_RESOLVE_FALLBACK
     return family == 3001 ? YES : NO;
 }
 /* the MTLFeatureSet values (iOS, tvOS, macOS GPU families 1/2): all of them imply features this
- * device lacks (BC or ASTC/PVRTC texture compression) */
+ * device lacks (BC or PVRTC texture compression) */
 - (BOOL)supportsFeatureSet:(NSUInteger)fs { (void)fs; return NO; }
 /* 2q: V3D's tile buffer holds 1 or 4 samples per pixel (TILE_RENDERING_MODE_CFG multisample_mode_4x);
  * 4x textures, render passes, resolves, sample masks, per-sample shading and texture2d_ms reads */
@@ -11330,6 +11381,7 @@ static void rv_iosurface_refused(uint32_t sid, const char *why) {
 }
 static BOOL rv_pf_known(NSUInteger pf, BOOL iosurface) {
     /* 2-plane formats: only over an IOSurface, whose planes they read */
+    if (pectin_block_side(pf) > 1) return !iosurface;
     if (pf == 505u) return iosurface && gIsWindowServer;
     if (pf == 500u || pf == 502u || pf == 503u || pf == 550u || pf == 551u) return iosurface;
     switch (pf) {
@@ -11369,6 +11421,8 @@ static const char *rv_tex_desc_refusal(id desc, BOOL iosurface, char *buf, size_
     else if (tt == 4u && (pf == 55u || pf == 105u || pf == 125u))
         snprintf(buf, n, "4x pixel format %lu: 32-bit float formats are not multisampled here (supports32BitMSAA, V3D's "
                  "tile buffer cannot resolve them)", (unsigned long)pf);
+    else if (pectin_block_side(pf) > 1 && kind != RV_TEX_2D)
+        snprintf(buf, n, "ASTC sampling requires a 2D texture");
     else if (kind < 0) snprintf(buf, n, "texture type %lu is not supported", (unsigned long)tt);
     else if (iosurface && kind != RV_TEX_2D) snprintf(buf, n, "texture type %lu over an IOSurface (2D only)", (unsigned long)tt);
     else if (d > 1u && kind != RV_TEX_3D) snprintf(buf, n, "depth %lu for a type %lu texture", (unsigned long)d, (unsigned long)tt);
@@ -11443,8 +11497,10 @@ static BOOL rv_tex_desc_ok(id desc, BOOL iosurface, const char *what) {
     NSUInteger bpp = pectin_bpp(pf);
     /* 4x: the samples, rows of 2 x width pixels, 2 x height of them (_rvKind) */
     const NSUInteger msf = kind == RV_TEX_2D_MS ? 2u : 1u;
-    NSUInteger pitch = ((msf * w * bpp) + 63) & ~63UL;
-    NSUInteger bytes = pitch * h * msf;
+    const NSUInteger side = pectin_block_side(pf);
+    NSUInteger pitch = pf == 260 ? mfrp_zs_pitch(w * msf, h * msf)
+                                 : ((msf * pectin_blocks(w, side) * bpp) + 63) & ~63UL;
+    NSUInteger bytes = pitch * pectin_blocks(h, side) * msf;
     PECTIN_TRACE("newTex %lux%lu pf=%lu bpp=%lu", (unsigned long)w, (unsigned long)h, (unsigned long)pf, (unsigned long)bpp);
     PectinV3DTexture *tex = [[PectinV3DTexture alloc] init];
     tex->_device = self; tex->_conn = gDev.conn;
@@ -11471,14 +11527,15 @@ static BOOL rv_tex_desc_ok(id desc, BOOL iosurface, const char *what) {
         for (NSUInteger l = 1; l < levels; ++l) {
             NSUInteger lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1;
             tex->_rvLvlOff[l] = total;
-            tex->_rvLvlPitch[l] = ((lw * bpp) + 63) & ~63UL;
-            total += tex->_rvLvlPitch[l] * lh * rv_tex_imgs(tex, l);
+            tex->_rvLvlPitch[l] = pf == 260 ? mfrp_zs_pitch(lw, lh)
+                                            : ((pectin_blocks(lw, side) * bpp) + 63) & ~63UL;
+            total += tex->_rvLvlPitch[l] * pectin_blocks(lh, side) * rv_tex_imgs(tex, l);
         }
     }
     tex->_rvLevels = levels > 1 ? levels : 1;
     tex->_allocationBytes = total;
     bytes = total; /* _bytesLen describes a single level-zero image */
-    int wantHwBo = gDev.useHwBo || (imgs0 > 1 && bytes <= 64u * 1024u * 1024u) ||
+    int wantHwBo = gDev.useHwBo || side > 1 || (imgs0 > 1 && bytes <= 64u * 1024u * 1024u) ||
         (gIsWindowServer &&
          ((levels > 1 && bytes <= 40u * 1024u * 1024u) ||
           ((pf == 80u || pf == 81u || pf == 70u || pf == 71u || pf == 554u || pf == 555u || pf == 115u) &&
@@ -12443,7 +12500,7 @@ static BOOL rv_ws_air_draw(PectinV3DRenderCommandEncoder *e, PectinV3DRenderPipe
                     bad = err;
                     break;
                 }
-                rv_app_tex(&sb->textures[i], t, &mir);
+                rv_app_shader_tex(&sb->textures[i], t, &mir);
                 if (!sb->textures[i].handle) {
                     if (!t->_contents || t->_iosurface || t->_parentBuf || t->_boHandle) {
                         bad = "texture without GPU memory";
