@@ -118,6 +118,104 @@ static void transactions() {
     assert(d.run(Command{17,{}}) == Failure::command && !d.calls);
 }
 
+static void readiness() {
+    using State = Readiness::State;
+    Readiness probe{};
+    // Fixed-format reply captured from the 152d:0562 bridge during boot.
+    uint8_t bytes[18] = {0x70, 0, 2, 0, 0, 0, 0, 10, 0, 0, 0, 0, 4, 1};
+    Result check{.failure = Failure::device, .status = 1};
+    Result response{.transferred = 18};
+    unsigned tests = 0, senses = 0;
+    auto execute = [&](const Command &cmd, void *data, uint32_t size) {
+        if (cmd.bytes[0] == ready.bytes[0]) {
+            assert(!data && !size);
+            ++tests;
+            return check;
+        }
+        assert(cmd.bytes[0] == sense.bytes[0] && size == sizeof bytes);
+        ++senses;
+        memcpy(data, bytes, size);
+        return response;
+    };
+    uint64_t now = 123;
+    for (unsigned i = 0; i < 6; ++i) {
+        assert(probe.poll(now, execute) == State::pending);
+        assert(!probe.due(now + 249999) && probe.due(now + 250000));
+        assert(probe.poll(now + 249999, execute) == State::pending);
+        now += 250000;
+    }
+    check = {};
+    assert(probe.poll(now, execute) == State::ready && !probe.next_us);
+    assert(tests == 7 && senses == 6);
+    probe = {};
+    assert(probe.poll(now, execute) == State::ready && !probe.next_us);
+    assert(tests == 8 && senses == 6);
+
+    check = {.failure = Failure::device, .status = 1};
+    probe = {};
+    assert(probe.poll(now, execute) == State::pending);
+    assert(probe.poll(now + Readiness::timeout_us, execute) == State::failed);
+    assert(tests == 9 && senses == 7 && !probe.next_us);
+    // Interleaving a second LUN must not extend the first one's deadline.
+    probe = {};
+    Readiness other{};
+    assert(probe.poll(now, execute) == State::pending);
+    assert(other.poll(now + 1000000, execute) == State::pending);
+    assert(probe.poll(now + Readiness::timeout_us - 1, execute) == State::pending);
+    assert(probe.next_us == now + Readiness::timeout_us);
+    assert(probe.poll(now + Readiness::timeout_us, execute) == State::failed);
+    check = {};
+    assert(other.poll(now + Readiness::timeout_us, execute) == State::ready);
+    check = {.failure = Failure::device, .status = 1};
+    auto rejected = [&] {
+        probe = {};
+        assert(probe.poll(now, execute) == State::failed && !probe.next_us);
+    };
+    bytes[13] = 2; // An initialization command is required.
+    rejected();
+    bytes[13] = 1;
+    response.failure = Failure::invalid_status;
+    rejected();
+    response.failure = Failure::none;
+    bytes[7] = 5;
+    rejected();
+    bytes[7] = 10;
+    response.transferred = 13;
+    rejected();
+    response.transferred = 18;
+    response.residue = 5;
+    rejected();
+    response.residue = 0;
+    bytes[0] = 0xf0; // VALID refers to the information field in fixed format.
+    probe = {};
+    assert(probe.poll(now, execute) == State::pending);
+    bytes[0] = 0x71; // Deferred error
+    rejected();
+    bytes[0] = 0x72;
+    bytes[1] = 2;
+    bytes[2] = 4;
+    bytes[3] = 1;
+    response.transferred = 8;
+    probe = {};
+    assert(probe.poll(now, execute) == State::pending);
+    bytes[0] = 0x73;
+    rejected();
+    bytes[0] = 0x72;
+    bytes[1] = 6; // UNIT ATTENTION
+    probe = {};
+    for (unsigned i = 0; i < 5; ++i) {
+        assert(probe.poll(now, execute) == State::pending);
+        now += 50000;
+    }
+    assert(probe.poll(now, execute) == State::failed && !probe.next_us);
+    const auto before = senses;
+    check.status = 2;
+    rejected();
+    check.failure = Failure::invalid_status;
+    rejected();
+    assert(senses == before);
+}
+
 int main() {
     using namespace pectin::usb;
     static_assert(Interface{8,6,0x50}.storage() && !Interface{8,6,0x62}.storage());
@@ -127,5 +225,6 @@ int main() {
     static_assert(Port{3}.speed_id(3) == 1 && Port{3}.speed_id(4) == 4);
     commands();
     transactions();
-    puts("PASS USB enumeration, SCSI commands, bulk transport and stall recovery");
+    readiness();
+    puts("PASS USB enumeration, SCSI commands, readiness, bulk transport and stall recovery");
 }

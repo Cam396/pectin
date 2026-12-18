@@ -21,7 +21,7 @@
 #include "dma_pages.hpp"
 #include "hid.hpp"
 #include "endpoint.hpp"
-#include "usb_storage_rp1.hpp"
+#include "bulk_storage.hpp"
 #include "vma2_kpi.hpp"
 
 namespace pectin::xhci {
@@ -135,6 +135,7 @@ inline constexpr uint32_t kMaxBulkDevs = 4u;
 inline constexpr uint32_t kMaxBulkXferBytes = 262144u; /* 256 KiB cacheable contiguous DMA buffer */
 
 struct BulkTransportCtx {
+    usb_stor::bot::Probe probe;
     bool active;
     uint8_t hc_idx;
     uint8_t slot_id;
@@ -192,6 +193,7 @@ inline void zero_uncached_page(uint8_t *nc_va) noexcept {
 DmaMemory<cpu_cache_clean_inv, zero_uncached_page> usb_memory{};
 
 void release_bulk_memory(BulkTransportCtx &device) noexcept {
+    device.probe.cancel();
     usb_memory.recycle(device.in_ring);
     usb_memory.recycle(device.out_ring);
     usb_memory.release(device.xfer_buf);
@@ -1453,9 +1455,9 @@ void enumerate_device_locked(XhciController &hc, uint32_t port_idx, uint32_t spe
         scfg.slot_id = slot_id;
         scfg.proto = disk.protocol;
         scfg.is_superspeed = (speed >= 4u);
-        /* Unlock hc.lock across attach_bot_device because SCSI INQUIRY calls xhci_bulk_xfer() */
+        /* SCSI commands call xhci_bulk_xfer(), which takes hc.lock. */
         kpi_IOLockUnlock(hc.lock);
-        const bool attached = usb_stor::attach_bot_device(scfg);
+        const bool attached = b->probe.start(scfg);
         kpi_IOLockLock(hc.lock);
         if (!attached) {
             b->active = false;
@@ -1522,6 +1524,13 @@ void xhci_worker_thread(void *) {
                 }
                 hid_watchdog_locked(hc);
             }
+        }
+        const auto now = now_usec();
+        for (auto &b : g_usb->bulk) {
+            if (!b.active || !b.probe.readiness.due(now) || b.probe.resume()) continue;
+            platform::ScopedIoLock guard(g_usb->hc[b.hc_idx].lock);
+            b.active = false;
+            release_bulk_memory(b);
         }
         tick++;
         kpi_IOSleep(any_event ? 1u : 4u);

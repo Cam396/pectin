@@ -37,7 +37,6 @@ struct Geometry {
 
 struct Medium : Geometry {
     BulkDeviceConfig cfg;
-    bot::Result last;
     uint32_t next_tag;
     uint32_t fail_count;
     uint32_t retry_ok_logs;
@@ -97,22 +96,20 @@ inline uint64_t read_be64(const uint8_t *p) noexcept {
     return (static_cast<uint64_t>(read_be32(p)) << 32) | read_be32(p + 4u);
 }
 
-bool command_locked(UsbDiskCtx &disk, const bot::Command &command, bool input,
-                    void *buffer = nullptr, uint32_t size = 0) noexcept {
-    disk.last = bot::Transport(disk.cfg).execute(++disk.next_tag, command, input, buffer, size);
-    return disk.last.ok();
+bot::Result command_locked(UsbDiskCtx &disk, const bot::Command &command, bool input,
+                           void *buffer = nullptr, uint32_t size = 0) noexcept {
+    return bot::Transport(disk.cfg).execute(++disk.next_tag, command, input, buffer, size);
 }
 
-// Save the response before REQUEST SENSE reuses the same transport.
-void log_block_failure_locked(UsbDiskCtx &d, bool is_write, uint64_t lba, uint32_t blks, uint32_t attempt) noexcept {
-    const auto report = d.last;
+void log_block_failure_locked(UsbDiskCtx &d, const bot::Result &report, bool is_write,
+                              uint64_t lba, uint32_t blks, uint32_t attempt) noexcept {
     ++d.fail_count;
     if (d.fail_count > 48u && (d.fail_count & 0xFFu) != 0u) return;
     uint8_t sense[18]{};
     bool sense_ok = false;
     if (report.failure == bot::Failure::device || report.failure == bot::Failure::short_data ||
         report.failure == bot::Failure::residue) {
-        sense_ok = command_locked(d, bot::sense, true, sense, sizeof sense);
+        sense_ok = command_locked(d, bot::sense, true, sense, sizeof sense).ok();
     }
     klog("[pectin:usb] BLKFAIL #%u %s lba=%llu blks=%u try=%u phase=%u csw=%u residue=%u got=%u cswlen=%u "
          "cswsig=0x%08x cswtag=0x%x exptag=0x%x sense=%u key=0x%x asc=0x%02x ascq=0x%02x\n",
@@ -138,7 +135,8 @@ static_assert(kMaxBotBufBytes / 512 <= UINT16_MAX);
 bool rw_chunk_locked(UsbDiskCtx &d, bool is_write, uint64_t lba, uint32_t blks) noexcept {
     const auto command = bot::blocks(is_write, d.use_rw16, lba, blks);
     for (uint32_t attempt = 0u; attempt < kBlockIoAttempts; ++attempt) {
-        if (command_locked(d, command, !is_write, d.bounce, blks * d.block_size)) {
+        const auto result = command_locked(d, command, !is_write, d.bounce, blks * d.block_size);
+        if (result.ok()) {
             if (attempt != 0u && d.retry_ok_logs < 48u) {
                 ++d.retry_ok_logs;
                 klog("[pectin:usb] BLKRETRY ok %s lba=%llu blks=%u try=%u\n", is_write ? "WRITE" : "READ", lba, blks,
@@ -146,8 +144,8 @@ bool rw_chunk_locked(UsbDiskCtx &d, bool is_write, uint64_t lba, uint32_t blks) 
             }
             return true;
         }
-        const bool transport_failure = d.last.failure != bot::Failure::device;
-        log_block_failure_locked(d, is_write, lba, blks, attempt);
+        const bool transport_failure = result.failure != bot::Failure::device;
+        log_block_failure_locked(d, result, is_write, lba, blks, attempt);
         if (transport_failure && d.cfg.reset_recovery) {
             const bool reset_ok = d.cfg.reset_recovery(d.cfg);
             udelay(kResetSettleUs);
@@ -190,27 +188,19 @@ bool raw_io(const RawDiskRef &ref, bool is_write, uint64_t lba, uint32_t nblks, 
     return true;
 }
 
-bool probe_scsi_lun_locked(UsbDiskCtx &d) noexcept {
+bool identify_locked(UsbDiskCtx &d) noexcept {
     uint8_t inq[36]{};
-    if (!command_locked(d, bot::inquiry, true, inq, sizeof inq)) return false;
+    if (!command_locked(d, bot::inquiry, true, inq, sizeof inq).ok()) return false;
     copy_scsi_str(d.vendor, inq + 8u, 8u);
     copy_scsi_str(d.product, inq + 16u, 16u);
     copy_scsi_str(d.revision, inq + 32u, 4u);
 
-    uint8_t sense[18]{};
-    bool ready = false;
-    for (uint32_t attempt = 0; attempt < 6u; ++attempt) {
-        if (command_locked(d, bot::ready, true)) {
-            ready = true;
-            break;
-        }
-        (void)command_locked(d, bot::sense, true, sense, sizeof sense);
-        udelay(50000u);
-    }
-    if (!ready) return false;
+    return true;
+}
 
+bool read_capacity_locked(UsbDiskCtx &d) noexcept {
     uint8_t cap[8]{};
-    if (!command_locked(d, bot::capacity, true, cap, sizeof cap)) return false;
+    if (!command_locked(d, bot::capacity, true, cap, sizeof cap).ok()) return false;
     const uint32_t last_lba32 = read_be32(cap + 0u);
     uint32_t blk_sz = read_be32(cap + 4u);
     uint64_t total_blks = static_cast<uint64_t>(last_lba32) + 1ULL;
@@ -218,7 +208,7 @@ bool probe_scsi_lun_locked(UsbDiskCtx &d) noexcept {
     if (last_lba32 == 0xFFFFFFFFu) {
         /* >2 TiB drive: query READ_CAPACITY_16 */
         uint8_t cap16[32]{};
-        if (!command_locked(d, bot::capacity16, true, cap16, sizeof cap16)) return false;
+        if (!command_locked(d, bot::capacity16, true, cap16, sizeof cap16).ok()) return false;
         total_blks = read_be64(cap16 + 0u) + 1ULL;
         blk_sz = read_be32(cap16 + 8u);
         d.use_rw16 = true;
@@ -412,8 +402,7 @@ void deferred_publish_thread(void *) {
     for (auto &slot : g_disks) publish(slot, slot.attachment.current(), true);
 }
 
-bool prepare(UsbDiskCtx &slot, const BulkDeviceConfig &cfg, Attachment::Ticket id,
-             RawDiskRef &ref, bool &deferred) noexcept {
+bool prepare(UsbDiskCtx &slot, const BulkDeviceConfig &cfg, Attachment::Ticket id) noexcept {
     if (!slot.lock) slot.lock = kpi_IOLockAlloc();
     if (!slot.lock) return false;
     platform::ScopedIoLock guard(slot.lock);
@@ -425,8 +414,12 @@ bool prepare(UsbDiskCtx &slot, const BulkDeviceConfig &cfg, Attachment::Ticket i
     slot.cfg.owner = &slot.attachment;
     slot.cfg.ticket = id;
     slot.attach_gen = id.generation();
-    if (!probe_scsi_lun_locked(slot)) return false;
+    return identify_locked(slot);
+}
 
+bool inspect_locked(UsbDiskCtx &slot, RawDiskRef &ref, bool &deferred) noexcept {
+    if (!read_capacity_locked(slot)) return false;
+    const auto &cfg = slot.cfg;
     uint32_t limit = cfg.is_superspeed ? kMaxBotBufBytes : kHsBotChunkBytes;
     if (cfg.max_xfer_bytes && cfg.max_xfer_bytes < limit) limit = cfg.max_xfer_bytes;
     slot.max_chunk_bytes = limit - limit % slot.block_size;
@@ -443,39 +436,73 @@ bool prepare(UsbDiskCtx &slot, const BulkDeviceConfig &cfg, Attachment::Ticket i
     return true;
 }
 
+// A pending probe retains the same LUN, tag sequence and attachment ticket.
+bool advance(UsbDiskCtx &slot, bot::Readiness &probe) noexcept {
+    const auto &cfg = slot.cfg;
+    const auto id = cfg.ticket;
+    RawDiskRef ref{};
+    bool deferred = false;
+    {
+        platform::ScopedIoLock guard(slot.lock);
+        const auto now = now_usec();
+        const auto state = probe.poll(now, [&](const bot::Command &cmd, void *data, uint32_t size) {
+            return command_locked(slot, cmd, true, data, size);
+        });
+        if (state == bot::Readiness::State::failed) {
+            klog("[pectin:usb] %04x:%04x readiness failed after %u checks, sense=%02x/%02x/%02x\n",
+                 cfg.vid, cfg.pid, probe.attempts,
+                 probe.last.key, probe.last.asc, probe.last.ascq);
+            return false;
+        }
+        if (state == bot::Readiness::State::pending) return true;
+        if (probe.attempts > 1)
+            klog("[pectin:usb] %04x:%04x ready after %llu ms (%u checks)\n", cfg.vid, cfg.pid,
+                 (now - probe.start_us) / 1000ULL, probe.attempts);
+        if (!inspect_locked(slot, ref, deferred)) return false;
+    }
+    if (deferred) {
+        if (!slot.attachment.defer(id)) return false;
+    } else if (!publish(slot, id, false)) {
+        return false;
+    }
+    if (auto listener = __atomic_load_n(&g_attach_listener, __ATOMIC_ACQUIRE)) listener(ref);
+    if (deferred) {
+        // Either the root worker observes the deferred ticket or this
+        // thread sees root resolution. Only one can begin publication.
+        if (__atomic_load_n(&g_root_resolved, __ATOMIC_SEQ_CST))
+            publish(slot, id, true);
+        else if (!__atomic_exchange_n(&g_defer_thread_started, true, __ATOMIC_ACQ_REL))
+            kpi_IOCreateThread(deferred_publish_thread, nullptr);
+    }
+    return true;
+}
+
 } // namespace
 
-bool attach_bot_device(const BulkDeviceConfig &cfg) noexcept {
-    const auto id = Attachment::ticket(__atomic_add_fetch(&g_attach_gen, 1u, __ATOMIC_RELAXED),
-                                       cfg.hc_idx, cfg.slot_id);
-    for (auto &slot : g_disks) {
-        if (!slot.attachment.claim(id)) continue;
-        RawDiskRef ref{};
-        bool deferred = false;
-        if (!ensure_meta() || !prepare(slot, cfg, id, ref, deferred)) {
-            slot.attachment.abandon(id);
-            return false;
-        }
-        if (deferred) {
-            if (!slot.attachment.defer(id)) {
-                slot.attachment.abandon(id);
-                return false;
-            }
-        } else if (!publish(slot, id, false)) {
-            return false;
-        }
-        if (auto listener = __atomic_load_n(&g_attach_listener, __ATOMIC_ACQUIRE)) listener(ref);
-        if (deferred) {
-            // Either the root worker observes the deferred ticket or this
-            // thread sees root resolution. Only one can begin publication.
-            if (__atomic_load_n(&g_root_resolved, __ATOMIC_SEQ_CST))
-                publish(slot, id, true);
-            else if (!__atomic_exchange_n(&g_defer_thread_started, true, __ATOMIC_ACQ_REL))
-                kpi_IOCreateThread(deferred_publish_thread, nullptr);
-        }
-        return true;
+bool bot::Probe::start(const BulkDeviceConfig &cfg) noexcept {
+    readiness = {};
+    ticket = Attachment::ticket(__atomic_add_fetch(&g_attach_gen, 1u, __ATOMIC_RELAXED),
+                                cfg.hc_idx, cfg.slot_id);
+    for (index = 0; index < kMaxUsbDisks; ++index) {
+        auto &slot = g_disks[index];
+        if (!slot.attachment.claim(ticket)) continue;
+        if (ensure_meta() && prepare(slot, cfg, ticket)) return resume();
+        slot.attachment.abandon(ticket);
+        return false;
     }
     return false;
+}
+
+bool bot::Probe::resume() noexcept {
+    auto &slot = g_disks[index];
+    if (slot.attachment.permitsTransport(ticket) && advance(slot, readiness)) return true;
+    slot.attachment.abandon(ticket);
+    return false;
+}
+
+void bot::Probe::cancel() noexcept {
+    if (readiness.next_us) g_disks[index].attachment.abandon(ticket);
+    readiness = {};
 }
 
 void detach_slot(uint8_t host, uint8_t port) noexcept {
@@ -527,11 +554,12 @@ bool raw_sync_cache(const RawDiskRef &ref) noexcept {
     platform::ScopedIoLock guard(lk);
     UsbDiskCtx *d = raw_disk_locked_check(ref);
     if (!d) return false;
-    if (command_locked(*d, bot::flush, false)) return true;
+    const auto result = command_locked(*d, bot::flush, false);
+    if (result.ok()) return true;
     /* Some bridges answer SYNCHRONIZE CACHE with CHECK CONDITION (not supported): the command
      * reached the device, which then has no volatile cache to flush. Only a transport failure
      * means the preceding writes may not have landed. */
-    if (d->last.failure == bot::Failure::device && d->last.status == 1) {
+    if (result.failure == bot::Failure::device && result.status == 1) {
         static bool s_logged = false;
         if (!s_logged) {
             s_logged = true;
