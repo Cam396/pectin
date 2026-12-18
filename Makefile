@@ -48,6 +48,7 @@ test-fileset:
 	python3 -B -m unittest discover -s tests -p test_fileset.py
 	python3 -B -m unittest discover -s tests -p test_bindings.py
 	python3 -B -m unittest discover -s tests -p test_tree.py
+	python3 -B -m unittest discover -s tests -p test_apple_usb.py
 
 .PHONY: test-graphics test-hevc
 test-graphics:

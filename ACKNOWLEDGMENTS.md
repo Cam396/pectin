@@ -1,6 +1,6 @@
 # Acknowledgments
 
-Special thanks to **Cam396** for showing how to adapt an Apple kernelcache for Raspberry Pi in [Project Malum](https://github.com/Cam396/ProjectMalum/tree/a927bb6c66b5605c71ae692988f9a9db268d65f0). Parts of pectin’s kernel translator, drivers and graphics stack build on that work, including the fixed shader recipes and GPU programs. [Cam396’s license notice](third_party/licenses/cam396.txt) describes the scope of the MIT license for that work.
+Special thanks to **Cam396** for showing how to adapt an Apple kernelcache for Raspberry Pi in [Project Malum](https://github.com/Cam396/ProjectMalum/tree/a927bb6c66b5605c71ae692988f9a9db268d65f0). Parts of pectin’s kernel translator, drivers and graphics stack build on that work, including the [USB bridge](docs/apple-usb.md#source-and-credit), fixed shader recipes and GPU programs. [Cam396’s license notice](third_party/licenses/cam396.txt) describes the scope of the MIT license for that work.
 
 Thank you to the ravynOS community and the developers of the open-source projects below.
 

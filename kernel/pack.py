@@ -9,6 +9,7 @@ if os.environ.get("PECTIN_PROBES_DIR"): sys.path.insert(0, os.environ["PECTIN_PR
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from image import BootArguments, ImageLayout, align64
 from appledt import DeviceTree, Property
+from usb_bridge import add_usb_bridge
 from nvram import NVRAMBootSpec, empty_bank
 
 SRC = Path(__file__).resolve().parent / "shim"
@@ -387,6 +388,12 @@ def main():
     for device in ("pcie", "aes", "avp-ctrr", "avp-rtc", "avp-sealed-registers",
                    "gfx", "pl061-buttons", "pvpanic"):
         dt.detach(f"{bus}/{device}")
+    frame = int((WORK / "objects/apple_usb_frame").read_text(), 0)
+    frame_pa = frame - VIRT_BASE + PHYS_BASE
+    offset = frame_pa - KC_PA
+    if offset < 0 or kc_blob[offset:offset + 4096] != struct.pack("<3I", 0, 0, 0x83e80008).ljust(4096, b"\0"):
+        raise ValueError("Missing linked Apple USB MSI frame")
+    add_usb_bridge(dt, frame_pa)
     # /product/util is the Apple Virtual Platform util-storage region map. Only
     # AppleVirtIOUtilStorageDevice consumes it (it matches a VirtIO device the Pi does not have:
     # 0 instances), but AppleNVMe.framework's AppleNVMeDeviceSupportsPanicLogAccess() returns 1
