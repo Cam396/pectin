@@ -1916,6 +1916,10 @@ typedef struct {
     uint64_t pixels;
 } RvRaster;
 
+static inline int rv_source_over(const RvRaster *r) {
+    return fragment_source_over(r->sRGB, r->dRGB, r->opRGB, r->sA, r->dA, r->opA);
+}
+
 static inline float rv_floorf(float v) { return __builtin_floorf(v); }
 static inline float rv_ceilf(float v) { return __builtin_ceilf(v); }
 static inline int rv_isfinite(float v) { return (v == v) && v < 3.0e38f && v > -3.0e38f; }
@@ -2072,7 +2076,7 @@ static inline uint32_t rv_blend_op(int op, uint32_t s, uint32_t d) {
 static inline uint32_t rv_blend(const RvRaster *R, uint32_t src, uint32_t dst) {
     if (!R->blendOn) return src;
     uint32_t sb = src & 0xffu, sg = (src >> 8) & 0xffu, sr = (src >> 16) & 0xffu, sa = src >> 24;
-    if (R->sRGB == 1 && R->dRGB == 5 && R->sA == 1 && R->dA == 5 && R->opRGB == 0 && R->opA == 0) {
+    if (rv_source_over(R)) {
         if (sa == 255u) return src;
         if (src == 0u) return dst;
         uint32_t ia = 255u - sa;
@@ -2954,7 +2958,8 @@ static void rv_raster_tri(RvRaster *R, const RvVert *a, const RvVert *b, const R
                         for (int c = 0; c < 4; ++c) d[c] = rv_half_to_float(hp[c]);
                         rv_sdf_union(sd, d, R->sdfK, o);
                     }
-                    for (int c = 0; c < 4; ++c) hp[c] = rv_float_to_half(o[c]);
+                    for (int c = 0; c < 4; ++c)
+                        if (R->wmask & (8u >> c)) hp[c] = rv_float_to_half(o[c]);
                     continue;
                 }
                 float c4[4];
@@ -2989,7 +2994,7 @@ static void rv_raster_tri(RvRaster *R, const RvVert *a, const RvVert *b, const R
                 uint32_t *d = (uint32_t *)row + px0;
                 if (!R->blendOn) {
                     memcpy(d, srow, (size_t)n * 4u);
-                } else if (R->sRGB == 1 && R->dRGB == 5 && R->sA == 1 && R->dA == 5 && R->opRGB == 0 && R->opA == 0) {
+                } else if (rv_source_over(R)) {
                     for (int i = 0; i < n; ++i) {
                         uint32_t sp = srow[i];
                         if ((sp >> 24) == 255u) d[i] = sp;
@@ -7216,7 +7221,8 @@ static inline const uint8_t *rv_enc_vbuf(PectinV3DRenderCommandEncoder *e, NSUIn
         } else if (R.texFn == RV_TF_RIM && (R.qcIn0 == RV_IN_REF || sdfIn || srcF)) {
             R.sdfPath = 1;
         } else if (R.texFn == RV_TF_NONE && R.dstPf == 115u && (sdfIn || (srcF && pso->_rvFloatOut)) &&
-                   !R.plusD && !R.blendOn && (R.blendFn == RV_BF_NONE || R.blendFn == RV_BF_SDFU)) {
+                   !R.plusD && fragment_sdf_output(R.blendFn, R.blendOn, rv_source_over(&R),
+                                                   R.unbounded, sdfIn && ignoreColor)) {
             R.sdfPath = 1; R.floatOut = 1;
         }
     }
