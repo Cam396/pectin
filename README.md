@@ -7,6 +7,8 @@
 
 pectin is experimental. The hardware results below cover **macOS 27.2.1 (26B131)**.
 
+The main, day-to-day implementation lives in [Project Malum](https://github.com/Cam396/ProjectMalum); work proven here gets ported there.
+
 ## Tested boards
 
 | Board | Tested memory | Boot drive |
