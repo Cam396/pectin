@@ -26,6 +26,8 @@ _Static_assert(offsetof(arm_saved_state64_t, pc) == 0x108, "instruction pointer"
 _Static_assert(offsetof(arm_saved_state64_t, far) == 0x118, "fault address");
 _Static_assert(offsetof(arm_saved_state64_t, esr) == 0x120, "exception syndrome");
 
+#include "flagm.h" /* FEAT_FlagM / FEAT_FlagM2, emitted by Rosetta 2 */
+
 // Register 31 is the stack pointer for addressing and zero for data.
 static inline uint64_t get_reg(const arm_saved_state64_t *ss, unsigned r) {
     return r == 31 ? 0 : ss->x[r];
@@ -362,6 +364,9 @@ int pectin_arm64e_el1_shim(arm_saved_state64_t *ss, uint32_t esr) {
         ss->pc = pc + 4ULL;
         return SHIM_HANDLED;
     }
+
+    /* 1d. FEAT_FlagM / FEAT_FlagM2: CFINV RMIF SETF8 SETF16 AXFLAG XAFLAG (Rosetta 2). */
+    if (flagm_emulate(ss, w)) return SHIM_HANDLED;
 
     // Unscaled RCpc load/store. opc=0 stores, 1 zero extends and
     // 2/3 sign extend into X/W respectively. Invalid widths stay with XNU.
