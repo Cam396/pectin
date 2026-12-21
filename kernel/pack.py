@@ -161,6 +161,8 @@ def main():
     subprocess.run([
         "aarch64-elf-gcc", "-ffreestanding", "-nostdlib", "-Os", "-Wall", "-Wextra", "-Werror", "-mcpu=cortex-a76",
         "-DTARGET_PI5", "-Wl,-T," + str(ld_script),
+        # Rosetta 2's x86_64 exec gate (docs/rosetta.md): on by default, PECTIN_EL2_ROSETTA_AIDR=0 leaves it out.
+        *(["-DPECTIN_ROSETTA_AIDR"] if os.environ.get("PECTIN_EL2_ROSETTA_AIDR", "1") != "0" else []),
         f"-Wl,--defsym=resident_base={EL2_PA},--defsym=resident_bytes={EL2_BYTES}",
         str(el2_src / "cpu.S"), str(el2_src / "el2.c"),
         "-o", str(WORK / "vma2_el2_pi5.elf")
