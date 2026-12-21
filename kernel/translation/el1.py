@@ -178,3 +178,25 @@ def one_time_patches(kc: bytearray) -> None:
     # Skip blocking SecureRootName/xART callback and ARV rootvp check (ephemeral RestoreRamDisk)
     patch(0xFFFFFE000A474EDC, 0x940D1D9F, (0xD503201F,))
     patch(0xFFFFFE000A475128, 0x35004168, (0xD503201F,))
+    # Translated (Rosetta 2) threads' IMPDEF accesses on EL0 entry and exit, done inline
+    for va, expect, new in TRANSLATED_IMPDEF_SITES:
+        patch(va, expect, (new,))
+
+
+def _sysreg_x0(is_read: int, op1: int, crn: int, crm: int, op2: int) -> int:
+    """MRS x0, S3_<op1>_C<crn>_C<crm>_<op2> (is_read=1) or MSR S3_..., x0 (is_read=0)."""
+    return 0xD5100000 | (is_read << 21) | (1 << 19) | (op1 << 16) | (crn << 12) | (crm << 8) | (op2 << 5)
+
+
+# For a thread with the translated flag set, each of the four EL0 exception vectors reads two Apple
+# IMPDEF registers, S3_6_C15_C8_3 and S3_6_C15_C2_5, and the return to EL0 writes them back. The A76
+# has neither, so with HCR_EL2.TIDCP every access traps to EL2, which reads 0 and ignores the write:
+# four EL2 round trips per syscall, fault or shim trap of an x86_64 process. Do the same inline:
+# MRS -> MOV x0, #0 and MSR -> NOP. Native threads never take these paths. From Project Malum d81aa87a.
+_TRANSLATED_VECTORS = (0xFFFFFE0009ECDB54, 0xFFFFFE0009ECDD94, 0xFFFFFE0009ECDFD8, 0xFFFFFE0009ECE21C)
+TRANSLATED_IMPDEF_SITES = tuple(
+    [(va, _sysreg_x0(1, 6, 15, 8, 3), 0xD2800000) for va in _TRANSLATED_VECTORS]
+    + [(va + 0xC, _sysreg_x0(1, 6, 15, 2, 5), 0xD2800000) for va in _TRANSLATED_VECTORS]
+    + [(0xFFFFFE0009ECE94C, _sysreg_x0(0, 6, 15, 8, 3), 0xD503201F),
+       (0xFFFFFE0009ECE954, _sysreg_x0(0, 6, 15, 2, 5), 0xD503201F)]
+)
