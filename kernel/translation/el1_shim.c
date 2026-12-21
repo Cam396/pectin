@@ -368,6 +368,16 @@ int pectin_arm64e_el1_shim(arm_saved_state64_t *ss, uint32_t esr) {
     /* 1d. FEAT_FlagM / FEAT_FlagM2: CFINV RMIF SETF8 SETF16 AXFLAG XAFLAG (Rosetta 2). */
     if (flagm_emulate(ss, w)) return SHIM_HANDLED;
 
+    /* 1e. Apple's AFPCR_EL0 (S3_6_C15_C2_5), which translated x86_64 code reads and writes to
+     * follow MXCSR. The A76 has no such register, so the EL0 access is an undefined instruction
+     * (perl under arch -x86_64 died with SIGILL on the read). Read 0 and ignore writes, as EL2
+     * already does for the kernel's own accesses (HCR_EL2.TIDCP). */
+    if ((w & 0xffffffe0u) == 0xd53ef2a0u || (w & 0xffffffe0u) == 0xd51ef2a0u) {
+        if (w & (1u << 21)) set_reg(ss, w & 31u, 0ULL);
+        ss->pc = pc + 4ULL;
+        return SHIM_HANDLED;
+    }
+
     // Unscaled RCpc load/store. opc=0 stores, 1 zero extends and
     // 2/3 sign extend into X/W respectively. Invalid widths stay with XNU.
     if ((w & 0x3f200c00u) == 0x19000000u) {
