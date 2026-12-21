@@ -323,7 +323,8 @@ int pectin_arm64e_el1_shim(arm_saved_state64_t *ss, uint32_t esr) {
             res = 0u;
             zflag = (bits == 0ULL) ? 1u : 0u; /* +0.0 exact; -0.0 and |x| < 1 are not */
             if (exp == -1023 && frac != 0ULL && (*ctx_u32(ss, CTX_NEON_FPCR_OFF) & FPCR_FZ)) {
-                fpexc = FPSR_IDC;  /* denormal flushed to zero: exact, but Z stays 0 */
+                fpexc = FPSR_IDC;  /* flushed to a zero of its sign: exact for a positive one, as +0.0 */
+                zflag = sign ? 0u : 1u;
             } else if ((bits << 1) != 0ULL) {
                 fpexc = FPSR_IXC;  /* non-zero magnitude below 1 truncates to 0 */
             }
@@ -333,8 +334,9 @@ int pectin_arm64e_el1_shim(arm_saved_state64_t *ss, uint32_t esr) {
             uint64_t mag = (exp >= 52) ? (mant << (exp - 52)) : (mant >> (52 - exp));
             int has_frac = (exp < 52) && ((mant & ((1ULL << (52 - exp)) - 1ULL)) != 0ULL);
             res = sign ? (uint32_t)(0u - (uint32_t)mag) : (uint32_t)mag;
-            /* In int32 range iff |x| < 2^31, or x == -2^31 exactly. */
-            int in_range = (exp < 31) || (exp == 31 && sign && frac == 0ULL);
+            /* In int32 range iff the truncated value is: |x| < 2^31, or -2^31 - 1 < x <= -2^31
+             * (a fraction below -2^31 truncates to -2^31 and only raises IXC). */
+            int in_range = (exp < 31) || (exp == 31 && sign && (frac >> 21) == 0ULL);
             zflag = (!has_frac && in_range) ? 1u : 0u;
             fpexc = !in_range ? FPSR_IOC : (has_frac ? FPSR_IXC : 0u);
         }
